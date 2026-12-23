@@ -100,7 +100,12 @@ export async function generateHabitSteps(params: {
   } catch (err) {
     if (timedOut) {
       throw new Error(
-        'Stopped waiting after 15 seconds. Use simple default steps or type your own below.'
+        'Stopped waiting after 15 seconds. Tap Retry, use simple default steps, or type your own below.'
+      );
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        'Could not reach the server right now. Check your connection, tap Retry, or type your own steps below.'
       );
     }
     throw err;

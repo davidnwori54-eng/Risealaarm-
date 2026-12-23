@@ -2,6 +2,7 @@ import type {
   AlarmRecord,
   AlarmTone,
   AwakeBehavior,
+  CustomHabitProofType,
   HabitId,
   HabitSourceLink,
 } from '../types/riseup';
@@ -12,6 +13,8 @@ export interface AlarmTriggerPayload {
   habit: HabitId;
   customHabitId?: string;
   customHabitName?: string;
+  customHabitNotes?: string;
+  customProofType?: CustomHabitProofType;
   steps?: string[];
   sources?: HabitSourceLink[];
   stepsSource?: 'gemini' | 'manual' | 'none';

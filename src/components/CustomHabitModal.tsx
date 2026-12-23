@@ -5,9 +5,14 @@ import {
   ListChecks,
   Loader2,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   X,
+  Camera,
+  Activity,
+  Mic,
+  Timer,
 } from 'lucide-react';
 import type { CustomHabitInput } from '../lib/firestoreService';
 import {
@@ -15,7 +20,12 @@ import {
   generateHabitSteps,
   HABIT_STEPS_TIMEOUT_MS,
 } from '../lib/habitStepsApi';
-import type { CustomHabitRecord, HabitSourceLink } from '../types/riseup';
+import { PROOF_TYPE_OPTIONS, suggestProofType } from '../lib/proofSuggestion';
+import type {
+  CustomHabitProofType,
+  CustomHabitRecord,
+  HabitSourceLink,
+} from '../types/riseup';
 
 interface CustomHabitModalProps {
   initial: CustomHabitRecord | null;
@@ -73,7 +83,21 @@ export const CustomHabitModal: React.FC<CustomHabitModalProps> = ({
   const [stepsSource, setStepsSource] = useState<'gemini' | 'manual' | 'none'>(
     initial?.stepsSource ?? 'none'
   );
+  const [proofType, setProofType] = useState<CustomHabitProofType>(
+    initial?.proofType ?? 'timer'
+  );
+  const [proofManuallyPicked, setProofManuallyPicked] = useState<boolean>(
+    Boolean(initial)
+  );
   const [newStepText, setNewStepText] = useState('');
+
+  const suggestedProof = suggestProofType(name);
+
+  useEffect(() => {
+    if (!proofManuallyPicked && name.trim().length >= 2) {
+      setProofType(suggestedProof);
+    }
+  }, [name, proofManuallyPicked, suggestedProof]);
 
   const [generating, setGenerating] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(TIMEOUT_SECONDS);
@@ -226,6 +250,7 @@ export const CustomHabitModal: React.FC<CustomHabitModalProps> = ({
           steps: cleanedSteps,
           sources,
           stepsSource: cleanedSteps.length === 0 ? 'none' : stepsSource,
+          proofType,
         },
         initial?.id
       );
@@ -319,6 +344,67 @@ export const CustomHabitModal: React.FC<CustomHabitModalProps> = ({
             />
           </div>
 
+          {/* Proof check selector */}
+          <div className="space-y-3 border-t border-white/8 pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-[#F4F7FB]">Alarm proof check</h3>
+                <p className="text-xs text-[#8FA0B8]">
+                  Choose how to verify this habit. Timer &amp; taps fallback and emergency stop always stay available.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {PROOF_TYPE_OPTIONS.map((opt) => {
+                const selected = proofType === opt.id;
+                const isSuggested = name.trim().length >= 2 && suggestedProof === opt.id;
+                const Icon =
+                  opt.id === 'photo'
+                    ? Camera
+                    : opt.id === 'motion'
+                    ? Activity
+                    : opt.id === 'voice'
+                    ? Mic
+                    : Timer;
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setProofManuallyPicked(true);
+                      setProofType(opt.id);
+                    }}
+                    className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors ${
+                      selected
+                        ? 'border-[#C6FF00] bg-[#C6FF00]/10 text-[#F4F7FB]'
+                        : 'border-white/12 bg-[#06090F]/70 text-[#CBD5E1] hover:border-white/25'
+                    }`}
+                  >
+                    <Icon
+                      className={`mt-0.5 h-5 w-5 shrink-0 ${
+                        selected ? 'text-[#C6FF00]' : 'text-[#8FA0B8]'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">{opt.label}</span>
+                        {isSuggested && (
+                          <span className="text-[11px] font-semibold text-[#C6FF00]">
+                            Suggested
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs leading-snug text-[#8FA0B8]">
+                        {opt.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Search / AI fallback / Simple defaults / Manual entry */}
           <div className="space-y-3 border-t border-white/8 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -376,18 +462,32 @@ export const CustomHabitModal: React.FC<CustomHabitModalProps> = ({
               <p className="text-xs font-medium text-[#C6FF00]">{info}</p>
             )}
             {error && (
-              <div role="alert" className="space-y-2 rounded-xl border border-[#FF4D2E]/35 bg-[#FF4D2E]/10 px-3.5 py-2.5">
-                <p className="text-xs font-medium text-[#FFB4A6]">{error}</p>
-                {searchFailed && steps.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={handleUseDefaultSteps}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#C6FF00] px-3 text-xs font-bold text-[#06090F]"
-                  >
-                    <ListChecks className="h-3.5 w-3.5" />
-                    Use simple default steps
-                  </button>
-                )}
+              <div role="alert" className="space-y-2.5 rounded-xl border border-[#FF4D2E]/35 bg-[#FF4D2E]/10 px-3.5 py-3">
+                <p className="text-xs font-medium leading-relaxed text-[#FFB4A6]">{error}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {name.trim().length >= 2 && !generating && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleGenerateSteps();
+                      }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 text-xs font-semibold text-[#F4F7FB] hover:bg-white/15"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Retry
+                    </button>
+                  )}
+                  {searchFailed && steps.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUseDefaultSteps}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#C6FF00] px-3 text-xs font-bold text-[#06090F]"
+                    >
+                      <ListChecks className="h-3.5 w-3.5" />
+                      Use simple default steps
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

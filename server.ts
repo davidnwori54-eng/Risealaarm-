@@ -170,7 +170,15 @@ function getErrorSummary(err: unknown): { status?: number; name: string; message
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16kb' }));
+  const smallJsonParser = express.json({ limit: '16kb' });
+  const photoJsonParser = express.json({ limit: '5mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/verify-read-photo') {
+      next();
+      return;
+    }
+    smallJsonParser(req, res, next);
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
@@ -179,7 +187,7 @@ async function startServer() {
   // Stateless reading-page photo verification (photos are never stored on disk, DB, or Gemini servers).
   app.post(
     '/api/verify-read-photo',
-    express.json({ limit: '5mb' }),
+    photoJsonParser,
     async (req: Request, res: Response) => {
       const authHeader = req.headers.authorization ?? '';
       const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -208,7 +216,16 @@ async function startServer() {
         return;
       }
 
-      const body = (req.body ?? {}) as { imageBase64?: unknown; mimeType?: unknown };
+      const body = (req.body ?? {}) as {
+        imageBase64?: unknown;
+        mimeType?: unknown;
+        habitName?: unknown;
+        habitNotes?: unknown;
+      };
+      const habitName =
+        typeof body.habitName === 'string' ? body.habitName.trim().slice(0, 50) : '';
+      const habitNotes =
+        typeof body.habitNotes === 'string' ? body.habitNotes.trim().slice(0, 200) : '';
       const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
       const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
       if (!allowedMimes.has(rawMime)) {
@@ -245,6 +262,17 @@ async function startServer() {
         return;
       }
 
+      const isCustomHabitCheck = habitName.length >= 2;
+      const promptText = isCustomHabitCheck
+        ? `Decide if this is a clear, genuine photo matching the user's morning habit: "${habitName}"${
+            habitNotes ? ` (context: "${habitNotes}")` : ''
+          }. Accept realistic visual evidence showing the relevant object, setup, or activity (for example: glass of water for hydrate, open notebook/pen for journal, tidy bed for make bed, mat for yoga, toothbrush for brush teeth, etc.). Reject blank walls, ceilings, pitch-dark or severely blurry frames, or completely unrelated objects. If rejecting, give a short, specific, friendly 1-sentence reason. Respond strictly with the requested JSON schema.`
+        : 'Decide if this is a clear photo of any real book page with readable words. ACCEPT: novels, textbooks, printed articles, magazines, journals, workbooks, newspapers, e-reader pages, AND children\'s storybooks, picture books, comic/graphic novel pages, or illustrated books — even if a large illustration covers most of the page and there are only one or two readable sentences. REJECT: blank walls, ceilings, beds, selfies, blank/empty pages, dark or severely blurry frames, pets, random objects, or any photo with no readable text. If rejecting, give a short, specific, friendly 1-sentence reason saying what is missing or wrong. Respond strictly with the requested JSON schema.';
+
+      const systemInstructionText = isCustomHabitCheck
+        ? 'You verify morning habit check-in photos. Be fair about morning lighting and casual framing, but confirm the photo genuinely relates to the stated habit.'
+        : 'You verify morning reading habit check-in photos. Accept any real book or reading page that shows readable words — including illustrated children\'s storybooks with large pictures and only one or two sentences. Be fair about morning lighting, slight angles, and partial framing, while strictly rejecting walls, blank pages, and photos with no readable text.';
+
       try {
         const interaction = await ai.interactions.create(
           {
@@ -257,11 +285,10 @@ async function startServer() {
               },
               {
                 type: 'text',
-                text: 'Decide if this is a photo of an open book page, printed article, magazine, journal, workbook, newspaper, or e-reader page showing readable text. Reject blank walls, ceilings, beds, selfies, dark/unreadable frames, pets, or random objects. Respond strictly with the requested JSON schema.',
+                text: promptText,
               },
             ],
-            system_instruction:
-              'You verify morning reading habit check-in photos. Be fair and practical about morning lighting, but require a clearly recognizable page with text.',
+            system_instruction: systemInstructionText,
             generation_config: { thinking_level: 'low' },
             response_format: {
               type: 'text',
@@ -271,11 +298,14 @@ async function startServer() {
                 properties: {
                   isPage: {
                     type: 'boolean',
-                    description: 'True only if the photo clearly shows a book or reading page with text.',
+                    description: isCustomHabitCheck
+                      ? 'True if the photo genuinely matches the specified morning habit. False for blank walls, dark/blurry frames, or unrelated objects.'
+                      : 'True if the photo clearly shows any real book/reading page with readable words (including picture books or storybooks with just 1-2 sentences). False for walls, blank pages, or photos with no readable text.',
                   },
                   reason: {
                     type: 'string',
-                    description: 'Short, friendly 1-sentence explanation for the user.',
+                    description:
+                      'Short, friendly 1-sentence explanation of why the photo was accepted or rejected.',
                   },
                 },
                 required: ['isPage', 'reason'],
@@ -326,6 +356,74 @@ async function startServer() {
     }
   );
 
+  // Remember when Google Search grounding hit a quota error so we avoid hammering it for a few minutes.
+  let searchGroundingCooldownUntil = 0;
+  const SEARCH_QUOTA_COOLDOWN_MS = 5 * 60_000;
+
+  function classifyHabitStepsError(
+    info: { status?: number; name: string; message: string },
+    timedOut: boolean
+  ): { status: number; reason: string; error: string } {
+    const lower = info.message.toLowerCase();
+    if (timedOut || info.name === 'APIConnectionTimeoutError' || lower.includes('timed out') || lower.includes('timeout')) {
+      return {
+        status: 504,
+        reason: 'timeout',
+        error:
+          'Stopped waiting after 15 seconds. Tap Retry, use simple default steps, or type your own below.',
+      };
+    }
+    if (info.status === 429 || lower.includes('quota') || lower.includes('resource_exhausted')) {
+      return {
+        status: 429,
+        reason: 'quota',
+        error:
+          'AI quota is temporarily full (no billing needed). Tap Retry in a moment, use default steps, or type your own below.',
+      };
+    }
+    if (
+      info.status === 401 ||
+      info.status === 403 ||
+      lower.includes('api_key_invalid') ||
+      lower.includes('api key not valid') ||
+      lower.includes('permission_denied')
+    ) {
+      return {
+        status: 502,
+        reason: 'api_key',
+        error:
+          'The server AI key was rejected. Tap Retry later, use default steps, or type your own below.',
+      };
+    }
+    if (info.status === 404 || lower.includes('not_found')) {
+      return {
+        status: 502,
+        reason: 'model',
+        error:
+          'The AI model is unavailable right now. Tap Retry, use default steps, or type your own below.',
+      };
+    }
+    if (
+      info.status === 503 ||
+      lower.includes('high demand') ||
+      lower.includes('overloaded') ||
+      lower.includes('unavailable')
+    ) {
+      return {
+        status: 503,
+        reason: 'busy',
+        error:
+          'The AI service is busy right now. Tap Retry in a moment, use default steps, or type your own below.',
+      };
+    }
+    return {
+      status: 502,
+      reason: 'unknown',
+      error:
+        'Could not get AI steps right now. Tap Retry, use simple default steps, or type your own below.',
+    };
+  }
+
   app.post('/api/habit-steps', async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization ?? '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -337,15 +435,18 @@ async function startServer() {
 
     if (!checkRateLimit(`steps:${uid}`)) {
       res.status(429).json({
-        error: 'Too many requests. Please wait a minute, or use simple default steps or manual typing.',
+        error: 'Too many requests. Please wait a minute, or use simple default steps or type your own below.',
+        reason: 'quota',
         mode: 'failed',
       });
       return;
     }
 
     if (!process.env.GEMINI_API_KEY) {
+      console.warn('POST /api/habit-steps failed: GEMINI_API_KEY is not set.');
       res.status(503).json({
-        error: 'AI steps are unavailable right now. Use simple default steps or type your own below.',
+        error: 'AI steps are not configured right now. Use simple default steps or type your own below.',
+        reason: 'api_key',
         mode: 'failed',
       });
       return;
@@ -362,7 +463,7 @@ async function startServer() {
 
     // Strict total server budget under the client's 15-second timeout.
     const TOTAL_BUDGET_MS = 13_500;
-    const SEARCH_BUDGET_MS = 6_500;
+    const SEARCH_BUDGET_MS = 4_500;
     const startedAt = Date.now();
     const remainingMs = () => TOTAL_BUDGET_MS - (Date.now() - startedAt);
 
@@ -373,109 +474,149 @@ async function startServer() {
     const systemInstruction =
       'You help people start healthy, safe morning habits right after waking up. Always return 3 to 7 short, practical, numbered steps with no extra intro or outro text.';
 
-    // 1) Try Gemini with Google Search grounding first (no retries so 429 falls back immediately).
-    try {
-      const searchInteraction = await ai.interactions.create(
-        {
-          model: 'gemini-helium',
-          input: prompt,
-          system_instruction: `${systemInstruction} Ground your guidance in trustworthy web sources using Google Search.`,
-          tools: [{ type: 'google_search' }],
-          generation_config: { thinking_level: 'low' },
-          store: false,
-        },
-        {
-          timeout_ms: Math.min(SEARCH_BUDGET_MS, remainingMs()),
-          retries: { strategy: 'none' },
-        }
-      );
+    // 1) Try Gemini with Google Search grounding first (skipped briefly after a 429 quota error).
+    if (Date.now() >= searchGroundingCooldownUntil) {
+      try {
+        const searchInteraction = await ai.interactions.create(
+          {
+            model: 'gemini-helium',
+            input: prompt,
+            system_instruction: `${systemInstruction} Ground your guidance in trustworthy web sources using Google Search.`,
+            tools: [{ type: 'google_search' }],
+            generation_config: { thinking_level: 'low' },
+            store: false,
+          },
+          {
+            timeout_ms: Math.min(SEARCH_BUDGET_MS, remainingMs()),
+            retries: { strategy: 'none' },
+          }
+        );
 
-      const searchSteps = parseStepsFromText(searchInteraction.output_text ?? '');
-      const sources = extractGroundedSources(
-        searchInteraction as unknown as Parameters<typeof extractGroundedSources>[0]
-      );
+        const searchSteps = parseStepsFromText(searchInteraction.output_text ?? '');
+        const sources = extractGroundedSources(
+          searchInteraction as unknown as Parameters<typeof extractGroundedSources>[0]
+        );
 
-      if (searchSteps.length >= 3) {
-        if (sources.length > 0) {
+        if (searchSteps.length >= 3) {
+          if (sources.length > 0) {
+            res.json({
+              steps: searchSteps,
+              sources,
+              grounded: true,
+              mode: 'search',
+            });
+            return;
+          }
+          // Search ran but returned no source citations — label honestly.
           res.json({
             steps: searchSteps,
-            sources,
-            grounded: true,
-            mode: 'search',
+            sources: [],
+            grounded: false,
+            mode: 'ai_no_search',
+            notice: 'AI suggestions, not from web search',
           });
           return;
         }
-        // Search ran but returned no source citations — label honestly.
-        res.json({
-          steps: searchSteps,
-          sources: [],
-          grounded: false,
-          mode: 'ai_no_search',
-          notice: 'AI suggestions, not from web search',
-        });
-        return;
+        console.warn('Gemini search grounding (gemini-helium) returned fewer than 3 steps; trying non-search fallback.');
+      } catch (err) {
+        const info = getErrorSummary(err);
+        if (info.status === 429 || info.message.toLowerCase().includes('quota')) {
+          searchGroundingCooldownUntil = Date.now() + SEARCH_QUOTA_COOLDOWN_MS;
+        }
+        console.warn(
+          `Gemini search grounding (gemini-helium) failed (${info.status ?? info.name}): ${info.message.slice(0, 200)}`
+        );
       }
-      console.warn('Gemini search grounding returned fewer than 3 steps; trying non-search fallback.');
-    } catch (err) {
-      const info = getErrorSummary(err);
-      console.warn(
-        `Gemini search grounding failed (${info.status ?? info.name}): ${info.message.slice(0, 200)}`
-      );
     }
 
-    // 2) Fallback: Gemini without Google Search grounding (uses remaining time budget).
-    const fallbackTimeout = remainingMs();
-    if (fallbackTimeout < 1500) {
-      res.status(504).json({
-        error: 'Timed out after 15 seconds. Use simple default steps or type your own below.',
+    // 2) Fallback: Free-tier Gemini models without Google Search grounding.
+    //    Try gemini-3.5-flash-lite first (fast and reliable when gemini-helium hits 503 high demand),
+    //    then fall back to gemini-helium if time remains.
+    const fallbackModels: Array<{ model: string; thinkingLevel: 'minimal' | 'low'; maxMs: number }> = [
+      { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal', maxMs: 7_500 },
+      { model: 'gemini-helium', thinkingLevel: 'low', maxMs: 5_500 },
+    ];
+
+    let lastError: { status?: number; name: string; message: string } | null = null;
+    let sawEmptyOutput = false;
+
+    for (const candidate of fallbackModels) {
+      const budget = Math.min(candidate.maxMs, remainingMs());
+      if (budget < 1_500) {
+        if (!lastError) {
+          const classified = classifyHabitStepsError({ name: 'Timeout', message: 'timed out' }, true);
+          res.status(classified.status).json({
+            error: classified.error,
+            reason: classified.reason,
+            mode: 'failed',
+          });
+          return;
+        }
+        break;
+      }
+
+      try {
+        const fallbackInteraction = await ai.interactions.create(
+          {
+            model: candidate.model,
+            input: prompt,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: candidate.thinkingLevel },
+            store: false,
+          },
+          {
+            timeout_ms: budget,
+            retries: { strategy: 'none' },
+          }
+        );
+
+        const aiSteps = parseStepsFromText(fallbackInteraction.output_text ?? '');
+        if (aiSteps.length >= 3) {
+          res.json({
+            steps: aiSteps,
+            sources: [],
+            grounded: false,
+            mode: 'ai_no_search',
+            notice: 'AI suggestions, not from web search',
+          });
+          return;
+        }
+
+        sawEmptyOutput = true;
+        console.warn(`Gemini non-search fallback (${candidate.model}) returned fewer than 3 steps.`);
+      } catch (err) {
+        const info = getErrorSummary(err);
+        lastError = info;
+        console.warn(
+          `Gemini non-search fallback (${candidate.model}) failed (${info.status ?? info.name}): ${info.message.slice(0, 200)}`
+        );
+      }
+    }
+
+    if (lastError) {
+      const classified = classifyHabitStepsError(lastError, remainingMs() < 500);
+      res.status(classified.status).json({
+        error: classified.error,
+        reason: classified.reason,
         mode: 'failed',
       });
       return;
     }
 
-    try {
-      const fallbackInteraction = await ai.interactions.create(
-        {
-          model: 'gemini-helium',
-          input: prompt,
-          system_instruction: systemInstruction,
-          generation_config: { thinking_level: 'low' },
-          store: false,
-        },
-        {
-          timeout_ms: fallbackTimeout,
-          retries: { strategy: 'none' },
-        }
-      );
-
-      const aiSteps = parseStepsFromText(fallbackInteraction.output_text ?? '');
-      if (aiSteps.length >= 3) {
-        res.json({
-          steps: aiSteps,
-          sources: [],
-          grounded: false,
-          mode: 'ai_no_search',
-          notice: 'AI suggestions, not from web search',
-        });
-        return;
-      }
-
-      console.warn('Gemini non-search fallback returned fewer than 3 steps.');
+    if (sawEmptyOutput) {
       res.status(502).json({
-        error: 'Could not generate clear steps right now. Use simple default steps or type your own below.',
+        error: 'AI did not return clear steps this time. Tap Retry, use simple default steps, or type your own below.',
+        reason: 'empty',
         mode: 'failed',
       });
-    } catch (err) {
-      const info = getErrorSummary(err);
-      console.warn(
-        `Gemini non-search fallback failed (${info.status ?? info.name}): ${info.message.slice(0, 200)}`
-      );
-      res.status(info.status === 429 ? 429 : 502).json({
-        error:
-          'Could not get steps from search or AI right now. Use simple default steps or type your own below.',
-        mode: 'failed',
-      });
+      return;
     }
+
+    res.status(502).json({
+      error: 'Could not get AI steps right now. Tap Retry, use simple default steps, or type your own below.',
+      reason: 'unknown',
+      mode: 'failed',
+    });
   });
 
   if (!isProd) {

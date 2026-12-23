@@ -59,7 +59,8 @@ export async function compressPhotoToBase64(
 export async function verifyReadPhoto(
   imageBase64: string,
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp',
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  habitContext?: { habitName?: string; habitNotes?: string }
 ): Promise<ReadPhotoVerifyResponse> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
@@ -74,6 +75,14 @@ export async function verifyReadPhoto(
   const onExternalAbort = () => controller.abort();
   externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
 
+  const payload: Record<string, string> = { imageBase64, mimeType };
+  if (habitContext?.habitName && habitContext.habitName.trim().length >= 2) {
+    payload.habitName = habitContext.habitName.trim().slice(0, 50);
+    if (habitContext.habitNotes && habitContext.habitNotes.trim()) {
+      payload.habitNotes = habitContext.habitNotes.trim().slice(0, 200);
+    }
+  }
+
   try {
     const response = await fetch('/api/verify-read-photo', {
       method: 'POST',
@@ -81,7 +90,7 @@ export async function verifyReadPhoto(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ imageBase64, mimeType }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
 

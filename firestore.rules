@@ -215,6 +215,7 @@ service cloud.firestore {
           'steps',
           'sources',
           'stepsSource',
+          'proofType',
           'createdAt',
           'updatedAt'
         ])
@@ -226,6 +227,7 @@ service cloud.firestore {
         && isValidStepsList(data.steps)
         && isValidSourcesList(data.sources)
         && data.stepsSource is string && data.stepsSource in ['gemini', 'manual', 'none']
+        && (!data.keys().hasAny(['proofType']) || (data.proofType is string && data.proofType in ['photo', 'motion', 'voice', 'timer']))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -511,6 +513,7 @@ service cloud.firestore {
             'steps',
             'sources',
             'stepsSource',
+            'proofType',
             'updatedAt'
           ]);
 

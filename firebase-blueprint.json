@@ -136,6 +136,11 @@
           "enum": ["gemini", "manual", "none"],
           "description": "Origin of the saved habit steps."
         },
+        "proofType": {
+          "type": "string",
+          "enum": ["photo", "motion", "voice", "timer"],
+          "description": "Optional proof check method for custom habits (defaults to timer for existing records)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

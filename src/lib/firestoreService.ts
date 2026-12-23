@@ -14,7 +14,7 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, isFirestoreOfflineError } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreErrors';
 import type {
   AlarmRecord,
@@ -124,13 +124,32 @@ export function createSafeId(prefix: string): string {
 
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
   const path = `users/${uid}`;
-  try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (!snap.exists()) return null;
-    return snap.data() as UserProfile;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+  const ref = doc(db, 'users', uid);
+  const delays = [0, 700, 1500];
+  let lastError: unknown;
+
+  for (const delayMs of delays) {
+    if (delayMs > 0) {
+      await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+    }
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) return null;
+      return snap.data() as UserProfile;
+    } catch (error) {
+      lastError = error;
+      if (!isFirestoreOfflineError(error)) {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
   }
+
+  // Re-throw offline error cleanly without logging a fatal permission error spam
+  const offlineErr = new Error(
+    lastError instanceof Error ? lastError.message : 'Failed to get document because the client is offline.'
+  );
+  (offlineErr as { code?: string }).code = 'unavailable';
+  throw offlineErr;
 }
 
 export async function fetchUserStats(uid: string): Promise<UserStats | null> {
@@ -269,6 +288,16 @@ export interface CustomHabitInput {
   steps: string[];
   sources: HabitSourceLink[];
   stepsSource: 'gemini' | 'manual' | 'none';
+  proofType?: 'photo' | 'motion' | 'voice' | 'timer';
+}
+
+function sanitizeProofType(
+  value?: string
+): 'photo' | 'motion' | 'voice' | 'timer' {
+  if (value === 'photo' || value === 'motion' || value === 'voice' || value === 'timer') {
+    return value;
+  }
+  return 'timer';
 }
 
 export async function createCustomHabit(
@@ -282,6 +311,7 @@ export async function createCustomHabit(
   const sources = sanitizeSources(input.sources);
   const stepsSource: 'gemini' | 'manual' | 'none' =
     steps.length === 0 ? 'none' : input.stepsSource;
+  const proofType = sanitizeProofType(input.proofType);
 
   const habitId = createSafeId('habit');
   const path = `users/${uid}/customHabits/${habitId}`;
@@ -294,6 +324,7 @@ export async function createCustomHabit(
       steps,
       sources,
       stepsSource,
+      proofType,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -305,6 +336,7 @@ export async function createCustomHabit(
       steps,
       sources,
       stepsSource,
+      proofType,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -323,6 +355,7 @@ export async function updateCustomHabit(
   const sources = sanitizeSources(input.sources);
   const stepsSource: 'gemini' | 'manual' | 'none' =
     steps.length === 0 ? 'none' : input.stepsSource;
+  const proofType = sanitizeProofType(input.proofType);
 
   const path = `users/${uid}/customHabits/${habitId}`;
   try {
@@ -332,6 +365,7 @@ export async function updateCustomHabit(
       steps,
       sources,
       stepsSource,
+      proofType,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

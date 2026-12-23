@@ -32,6 +32,8 @@ export interface HabitSourceLink {
   url: string;
 }
 
+export type CustomHabitProofType = 'photo' | 'motion' | 'voice' | 'timer';
+
 export interface CustomHabitRecord {
   id: string;
   userId: string;
@@ -40,6 +42,7 @@ export interface CustomHabitRecord {
   steps: string[];
   sources: HabitSourceLink[];
   stepsSource: 'gemini' | 'manual' | 'none';
+  proofType?: CustomHabitProofType;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

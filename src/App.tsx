@@ -18,7 +18,7 @@ import { RingingScreen } from './components/RingingScreen';
 import { SetAlarmScreen } from './components/SetAlarmScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { SignInScreen } from './components/SignInScreen';
-import { auth, googleProvider, testFirestoreConnection } from './lib/firebase';
+import { auth, googleProvider, isFirestoreOfflineError, testFirestoreConnection } from './lib/firebase';
 import {
   createAlarm,
   createCustomHabit,
@@ -89,6 +89,8 @@ function RiseUpShell() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
+  const [profileRetryTick, setProfileRetryTick] = useState(0);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
@@ -157,6 +159,7 @@ function RiseUpShell() {
       setAuthReady(true);
       if (!nextUser) {
         setProfile(null);
+        setProfileLoadError(null);
         setStats(null);
         setAlarms([]);
         setAlarmsLoaded(false);
@@ -179,14 +182,24 @@ function RiseUpShell() {
     if (!authReady || !user) return;
     let cancelled = false;
     setProfileLoading(true);
+    setProfileLoadError(null);
     fetchUserProfile(user.uid)
       .then((loaded) => {
         if (!cancelled) {
           setProfile(loaded);
+          setProfileLoadError(null);
         }
       })
       .catch((err) => {
-        console.error(err);
+        if (cancelled) return;
+        if (isFirestoreOfflineError(err)) {
+          setProfileLoadError(
+            'Could not reach your account because your connection is offline. Check your internet and tap Retry.'
+          );
+        } else {
+          console.error(err);
+          setProfileLoadError('Could not load your account right now. Please tap Retry.');
+        }
       })
       .finally(() => {
         if (!cancelled) setProfileLoading(false);
@@ -194,7 +207,17 @@ function RiseUpShell() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user]);
+  }, [authReady, user, profileRetryTick]);
+
+  // Automatically retry loading profile when the browser reconnects
+  useEffect(() => {
+    if (!profileLoadError) return;
+    const handleOnline = () => {
+      setProfileRetryTick((t) => t + 1);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [profileLoadError]);
 
   // Live subscriptions for alarms, stats, settings & custom habits once onboarding is complete
   const uid = user?.uid ?? null;
@@ -326,6 +349,9 @@ function RiseUpShell() {
       return {
         ...payload,
         customHabitName: custom?.name ?? payload.customHabitName,
+        customHabitNotes: custom?.notes ?? payload.customHabitNotes,
+        customProofType:
+          payload.habit === 'custom' ? custom?.proofType ?? 'timer' : undefined,
         steps: custom?.steps ?? payload.steps ?? [],
         sources: custom?.sources ?? payload.sources ?? [],
         stepsSource: custom?.stepsSource ?? payload.stepsSource,
@@ -470,8 +496,12 @@ function RiseUpShell() {
         : undefined;
     alarmEngine.triggerNow(target, true, {
       customHabitName: custom?.name ?? target.customHabitName,
+      customHabitNotes: custom?.notes,
+      customProofType:
+        target.habit === 'custom' ? custom?.proofType ?? 'timer' : undefined,
       steps: custom?.steps ?? [],
       sources: custom?.sources ?? [],
+      stepsSource: custom?.stepsSource,
       volume: target.volume ?? settings.alarmVolume,
       vibrateEnabled: settings.vibrateEnabled,
       awakeBehavior: settings.awakeBehavior,
@@ -609,6 +639,39 @@ function RiseUpShell() {
         />
         <OfflineBanner />
       </>
+    );
+  }
+
+  // Offline/error gate when profile cannot be loaded (prevents falsely showing Onboarding)
+  if (profileLoadError && !profile) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#06090F] px-6 text-center text-[#F4F7FB]">
+        <span className="font-display text-3xl font-bold tracking-tight text-[#C6FF00]">
+          RiseUp
+        </span>
+        <p className="mt-4 max-w-sm text-sm leading-relaxed text-[#CBD5E1]">
+          {profileLoadError}
+        </p>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => setProfileRetryTick((t) => t + 1)}
+            className="min-h-[48px] rounded-xl bg-[#C6FF00] px-6 text-sm font-bold text-[#06090F] transition-transform active:scale-[0.97]"
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleSignOut();
+            }}
+            className="min-h-[48px] rounded-xl border border-white/15 bg-white/5 px-5 text-sm font-semibold text-[#CBD5E1] hover:bg-white/10"
+          >
+            Sign out
+          </button>
+        </div>
+        <OfflineBanner />
+      </div>
     );
   }
 

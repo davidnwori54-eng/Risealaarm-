@@ -67,7 +67,7 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
   const [soundPausedForMic, setSoundPausedForMic] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Proof mode: read=photo, exercise=motion, sing=mic; pray & custom = timer+taps
+  // Proof mode: built-in habits unchanged; custom habits use chosen proofType (defaulting to timer_taps)
   const initialProofMode: 'read_photo' | 'exercise_motion' | 'sing_mic' | 'timer_taps' =
     trigger.habit === 'read'
       ? 'read_photo'
@@ -75,6 +75,14 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
       ? 'exercise_motion'
       : trigger.habit === 'sing'
       ? 'sing_mic'
+      : trigger.habit === 'custom'
+      ? trigger.customProofType === 'photo'
+        ? 'read_photo'
+        : trigger.customProofType === 'motion'
+        ? 'exercise_motion'
+        : trigger.customProofType === 'voice'
+        ? 'sing_mic'
+        : 'timer_taps'
       : 'timer_taps';
   const [proofMode, setProofMode] = useState<
     'read_photo' | 'exercise_motion' | 'sing_mic' | 'timer_taps'
@@ -470,17 +478,26 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
               </p>
               <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-[#F4F7FB] sm:text-4xl">
                 {proofMode === 'read_photo'
-                  ? 'Show a page you are reading'
+                  ? trigger.habit === 'custom'
+                    ? `Show a photo for ${habitDisplayName}`
+                    : 'Show a page you are reading'
                   : proofMode === 'exercise_motion'
                   ? 'Get moving to stop the alarm'
+                  : trigger.habit === 'custom'
+                  ? 'Use your voice to prove you are up'
                   : 'Sing or hum to prove you are up'}
               </h1>
             </div>
 
             {proofMode === 'read_photo' && (
               <ReadPhotoProof
+                customHabitName={trigger.habit === 'custom' ? habitDisplayName : undefined}
+                customHabitNotes={trigger.habit === 'custom' ? trigger.customHabitNotes : undefined}
                 onVerified={() => {
-                  void completeWithMethod('read_photo', 'Page photo check');
+                  void completeWithMethod(
+                    'read_photo',
+                    trigger.habit === 'custom' ? `${habitDisplayName} photo check` : 'Page photo check'
+                  );
                 }}
                 onFallback={handleFallbackToTimer}
               />

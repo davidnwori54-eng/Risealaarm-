@@ -5,9 +5,17 @@ import { compressPhotoToBase64, verifyReadPhoto, type ReadPhotoVerifyError } fro
 interface ReadPhotoProofProps {
   onVerified: () => void;
   onFallback: (reason: string) => void;
+  customHabitName?: string;
+  customHabitNotes?: string;
 }
 
-export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({ onVerified, onFallback }) => {
+export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({
+  onVerified,
+  onFallback,
+  customHabitName,
+  customHabitNotes,
+}) => {
+  const isCustomHabit = Boolean(customHabitName && customHabitName.trim().length >= 2);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -51,18 +59,27 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({ onVerified, onFa
     const localPreview = URL.createObjectURL(file);
     setPreviewUrl(localPreview);
     setStatus('checking');
-    setFeedback('Checking your page...');
+    setFeedback(isCustomHabit ? `Checking your photo for ${customHabitName}...` : 'Checking your page...');
 
     try {
       const { imageBase64, mimeType } = await compressPhotoToBase64(file);
-      const result = await verifyReadPhoto(imageBase64, mimeType, controller.signal);
+      const result = await verifyReadPhoto(
+        imageBase64,
+        mimeType,
+        controller.signal,
+        isCustomHabit
+          ? { habitName: customHabitName, habitNotes: customHabitNotes }
+          : undefined
+      );
 
       // Immediately release the in-memory preview photo once checked — never stored.
       clearPreview();
 
       if (result.isPage) {
         setStatus('verified');
-        setFeedback(result.reason || 'Reading page confirmed!');
+        setFeedback(
+          result.reason || (isCustomHabit ? `${customHabitName} confirmed!` : 'Reading page confirmed!')
+        );
         try {
           navigator.vibrate?.([120, 80, 120]);
         } catch {
@@ -71,7 +88,12 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({ onVerified, onFa
         onVerified();
       } else {
         setStatus('rejected');
-        setFeedback(result.reason || 'Could not clearly see a page with text. Try again.');
+        setFeedback(
+          result.reason ||
+            (isCustomHabit
+              ? `Could not clearly match this photo to ${customHabitName}. Try again.`
+              : 'Could not clearly see a page with text. Try again.')
+        );
       }
     } catch (err) {
       clearPreview();
@@ -107,15 +129,31 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({ onVerified, onFa
       <div>
         <h2 className="font-display text-xl font-bold text-[#F4F7FB]">
           {status === 'verified'
-            ? 'Page verified!'
+            ? isCustomHabit
+              ? 'Photo verified!'
+              : 'Page verified!'
             : status === 'checking'
             ? 'Checking your photo...'
+            : status === 'rejected'
+            ? 'Photo not accepted'
+            : status === 'error'
+            ? 'Photo check failed'
+            : isCustomHabit
+            ? `Take a photo for ${customHabitName}`
             : 'Take a photo of an open page'}
         </h2>
-        <p className="mt-1 text-sm text-[#CBD5E1]">
-          {feedback ||
-            'Point your camera at a book, journal, article, or e-reader page with visible text.'}
-        </p>
+        {status === 'rejected' || status === 'error' ? (
+          <p className="mt-2 rounded-xl border border-[#FF4D2E]/35 bg-[#FF4D2E]/10 px-3.5 py-2.5 text-sm text-[#FFB4A6]">
+            {feedback}
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-[#CBD5E1]">
+            {feedback ||
+              (isCustomHabit
+                ? `Show a clear photo that matches "${customHabitName}".`
+                : 'Any real book page with readable words works — including illustrated storybooks with just a sentence or two.')}
+          </p>
+        )}
       </div>
 
       {/* Transient in-memory preview shown strictly during upload */}
@@ -170,7 +208,7 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({ onVerified, onFa
               abortRef.current?.abort();
               clearPreview();
               onFallback(
-                status === 'error'
+                status === 'error' || status === 'rejected'
                   ? feedback
                   : 'Switched to timer and random taps check.'
               );
@@ -178,7 +216,7 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({ onVerified, onFa
             className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/5 px-4 text-sm font-medium text-[#CBD5E1] transition-colors hover:bg-white/10"
           >
             <Timer className="h-4 w-4 text-[#8FA0B8]" />
-            {status === 'error'
+            {status === 'error' || status === 'rejected'
               ? 'Use 2-minute timer & taps instead'
               : 'Camera or AI unavailable? Use timer & taps'}
           </button>
