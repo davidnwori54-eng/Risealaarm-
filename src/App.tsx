@@ -5,7 +5,7 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { AlarmClock, Home, Plus, Settings, Users } from 'lucide-react';
+import { AlarmClock, BarChart3, Home, Plus, Settings, Users } from 'lucide-react';
 import { getAlarmEngine, type AlarmTriggerPayload } from './alarm';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeScreen } from './components/HomeScreen';
@@ -13,6 +13,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { PartnerInviteScreen } from './components/PartnerInviteScreen';
 import { PartnerScreen } from './components/PartnerScreen';
+import { ProgressScreen } from './components/ProgressScreen';
 import { RingingScreen } from './components/RingingScreen';
 import { SetAlarmScreen } from './components/SetAlarmScreen';
 import { SettingsScreen } from './components/SettingsScreen';
@@ -24,6 +25,7 @@ import {
   DEFAULT_USER_SETTINGS,
   deleteAlarm,
   deleteCustomHabit,
+  fetchRecentWakeLogs,
   fetchUserProfile,
   recordWakeOutcome,
   saveOnboardingProfile,
@@ -59,6 +61,8 @@ import type {
   UserProfile,
   UserSettings,
   UserStats,
+  WakeLogRecord,
+  WakeMethod,
 } from './types/riseup';
 
 const PENDING_INVITE_STORAGE_KEY = 'riseup_pending_invite_token';
@@ -101,6 +105,8 @@ function RiseUpShell() {
   const [myPartnerSummary, setMyPartnerSummary] = useState<PartnerSummaryRecord | null>(null);
   const [myPartnerDays, setMyPartnerDays] = useState<PartnerDayRecord[]>([]);
   const [followedPartners, setFollowedPartners] = useState<PartnerSummaryRecord[]>([]);
+  const [wakeLogs, setWakeLogs] = useState<WakeLogRecord[]>([]);
+  const [progressLoading, setProgressLoading] = useState(false);
 
   const [screen, setScreen] = useState<AppScreen>('home');
   const [editorOpen, setEditorOpen] = useState(false);
@@ -158,6 +164,7 @@ function RiseUpShell() {
         setMyPartnerSummary(null);
         setMyPartnerDays([]);
         setFollowedPartners([]);
+        setWakeLogs([]);
         lastReconcileKeyRef.current = '';
         setSettings({ userId: '', ...DEFAULT_USER_SETTINGS });
         setActiveTrigger(null);
@@ -226,12 +233,37 @@ function RiseUpShell() {
       return;
     }
     try {
-      const days = await fetchPartnerDays(uid, 14);
+      const days = await fetchPartnerDays(uid, 30);
       setMyPartnerDays(days);
     } catch {
       // Ignore transient offline reads
     }
   }, [uid, myPartnerSummary]);
+
+  const refreshProgressData = useCallback(async () => {
+    if (!uid) return;
+    setProgressLoading(true);
+    try {
+      const [logs, days] = await Promise.all([
+        fetchRecentWakeLogs(uid, 120),
+        myPartnerSummary ? fetchPartnerDays(uid, 30) : Promise.resolve<PartnerDayRecord[]>([]),
+      ]);
+      setWakeLogs(logs);
+      if (myPartnerSummary) {
+        setMyPartnerDays(days);
+      }
+    } catch {
+      // Ignore transient offline reads
+    } finally {
+      setProgressLoading(false);
+    }
+  }, [uid, myPartnerSummary]);
+
+  useEffect(() => {
+    if (screen === 'progress' && uid && onboardingComplete) {
+      void refreshProgressData();
+    }
+  }, [screen, uid, onboardingComplete, refreshProgressData]);
 
   // Spark-plan missed-alarm reconciliation: runs on open & whenever alarm schedule changes
   const alarmsSignature = useMemo(
@@ -448,22 +480,40 @@ function RiseUpShell() {
 
   const handleFinishWakeOutcome = async (
     outcome: 'success' | 'missed',
-    durationSeconds: number
+    durationSeconds: number,
+    methodOverride?: WakeMethod
   ) => {
     const trigger = activeTriggerRef.current;
     alarmEngine.stopRinging();
 
     if (user && trigger && !trigger.isTest) {
+      const method: WakeMethod =
+        outcome === 'success' ? methodOverride ?? 'quick_checkin' : 'emergency_stop';
       await recordWakeOutcome({
         uid: user.uid,
         alarmId: trigger.alarmId,
         habit: trigger.habit,
         customHabitName: trigger.customHabitName,
         outcome,
-        method: outcome === 'success' ? 'quick_checkin' : 'emergency_stop',
+        method,
         durationSeconds,
         currentStats: stats,
       });
+
+      setWakeLogs((prev) => [
+        {
+          id: `local-${Date.now()}`,
+          userId: user.uid,
+          alarmId: trigger.alarmId,
+          habit: trigger.habit,
+          customHabitName: trigger.customHabitName,
+          outcome,
+          method,
+          durationSeconds,
+          createdAt: new Date(),
+        },
+        ...prev,
+      ]);
 
       const matched = alarms.find((a) => a.id === trigger.alarmId);
       if (matched && matched.days.length === 0 && matched.enabled) {
@@ -618,6 +668,17 @@ function RiseUpShell() {
             </button>
             <button
               type="button"
+              onClick={() => setScreen('progress')}
+              className={`min-h-[44px] text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                screen === 'progress'
+                  ? 'text-[#C6FF00]'
+                  : 'text-[#8FA0B8] hover:text-[#F4F7FB]'
+              }`}
+            >
+              Progress
+            </button>
+            <button
+              type="button"
               onClick={() => setScreen('partner')}
               className={`min-h-[44px] text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                 screen === 'partner'
@@ -700,6 +761,16 @@ function RiseUpShell() {
             onDeleteCustomHabit={handleDeleteCustomHabit}
           />
         )}
+        {screen === 'progress' && (
+          <ProgressScreen
+            stats={stats}
+            alarms={alarms}
+            wakeLogs={wakeLogs}
+            partnerDays={myPartnerDays}
+            loading={progressLoading}
+            onRefresh={refreshProgressData}
+          />
+        )}
         {screen === 'partner' && (
           <PartnerScreen
             uid={user.uid}
@@ -732,11 +803,11 @@ function RiseUpShell() {
         aria-label="Bottom navigation"
         className="fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#06090F]/92 backdrop-blur-md pb-safe md:hidden"
       >
-        <div className="grid h-16 grid-cols-4">
+        <div className="grid h-16 grid-cols-5">
           <button
             type="button"
             onClick={() => setScreen('home')}
-            className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium ${
               screen === 'home' ? 'text-[#C6FF00]' : 'text-[#8FA0B8]'
             }`}
           >
@@ -746,7 +817,7 @@ function RiseUpShell() {
           <button
             type="button"
             onClick={() => setScreen('alarms')}
-            className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium ${
               screen === 'alarms' ? 'text-[#C6FF00]' : 'text-[#8FA0B8]'
             }`}
           >
@@ -755,8 +826,18 @@ function RiseUpShell() {
           </button>
           <button
             type="button"
+            onClick={() => setScreen('progress')}
+            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium ${
+              screen === 'progress' ? 'text-[#C6FF00]' : 'text-[#8FA0B8]'
+            }`}
+          >
+            <BarChart3 className="h-5 w-5" />
+            <span>Progress</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setScreen('partner')}
-            className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium ${
               screen === 'partner' ? 'text-[#C6FF00]' : 'text-[#8FA0B8]'
             }`}
           >
@@ -766,7 +847,7 @@ function RiseUpShell() {
           <button
             type="button"
             onClick={() => setScreen('settings')}
-            className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${
+            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium ${
               screen === 'settings' ? 'text-[#C6FF00]' : 'text-[#8FA0B8]'
             }`}
           >
@@ -789,7 +870,7 @@ function RiseUpShell() {
               vibrateEnabled: activeTrigger.vibrateEnabled,
             })
           }
-          onFinishSuccess={(dur) => handleFinishWakeOutcome('success', dur)}
+          onFinishSuccess={(dur, method) => handleFinishWakeOutcome('success', dur, method)}
           onFinishEmergencyStop={(dur) => handleFinishWakeOutcome('missed', dur)}
         />
       )}

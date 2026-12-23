@@ -3,7 +3,11 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, BellRing, Check, ExternalLink, ShieldAlert, Volume2 } from 'lucide-react';
 import { formatTimeParts12h, type AlarmTriggerPayload } from '../alarm';
 import { HABIT_CATALOG } from '../lib/habits';
+import type { WakeMethod } from '../types/riseup';
 import { HabitIcon, HabitImage } from './HabitImage';
+import { ExerciseMotionProof } from './proofs/ExerciseMotionProof';
+import { ReadPhotoProof } from './proofs/ReadPhotoProof';
+import { SingMicProof } from './proofs/SingMicProof';
 
 interface RingingScreenProps {
   trigger: AlarmTriggerPayload;
@@ -11,7 +15,7 @@ interface RingingScreenProps {
   onUnlockSound: () => Promise<void>;
   onStopSoundNow: () => void;
   onRestartSound: () => Promise<void>;
-  onFinishSuccess: (durationSeconds: number) => Promise<void>;
+  onFinishSuccess: (durationSeconds: number, method: WakeMethod) => Promise<void>;
   onFinishEmergencyStop: (durationSeconds: number) => Promise<void>;
 }
 
@@ -60,7 +64,24 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [soundPromptVisible, setSoundPromptVisible] = useState(true);
   const [soundSilencedByAwake, setSoundSilencedByAwake] = useState(false);
+  const [soundPausedForMic, setSoundPausedForMic] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Proof mode: read=photo, exercise=motion, sing=mic; pray & custom = timer+taps
+  const initialProofMode: 'read_photo' | 'exercise_motion' | 'sing_mic' | 'timer_taps' =
+    trigger.habit === 'read'
+      ? 'read_photo'
+      : trigger.habit === 'exercise'
+      ? 'exercise_motion'
+      : trigger.habit === 'sing'
+      ? 'sing_mic'
+      : 'timer_taps';
+  const [proofMode, setProofMode] = useState<
+    'read_photo' | 'exercise_motion' | 'sing_mic' | 'timer_taps'
+  >(initialProofMode);
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [completedMethodLabel, setCompletedMethodLabel] = useState<string | null>(null);
 
   // Hold-for-10-seconds emergency stop state
   const [holdProgress, setHoldProgress] = useState(0);
@@ -85,10 +106,15 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
   const confirmedCountRef = useRef(0);
   const missedAlertFiredRef = useRef(false);
   const onRestartSoundRef = useRef(onRestartSound);
+  const phaseRef = useRef(phase);
 
   useEffect(() => {
     onRestartSoundRef.current = onRestartSound;
   }, [onRestartSound]);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
 
   // Lock body scroll while ringing takeover is mounted
   useEffect(() => {
@@ -213,25 +239,57 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
     rafRef.current = requestAnimationFrame(tick);
   };
 
-  const handleTapAwake = () => {
+  const startTimerTaps = () => {
+    promptTargetsRef.current = generateRandomPromptTimes();
+    checkinElapsedRef.current = 0;
+    confirmedCountRef.current = 0;
+    activePromptIdxRef.current = null;
+    promptWindowRef.current = PROMPT_WINDOW_SECONDS;
+    missedAlertFiredRef.current = false;
+    setTimerRemaining(CHECKIN_SECONDS);
+    setConfirmedCount(0);
+    setActivePromptIdx(null);
+    setPromptSecondsLeft(PROMPT_WINDOW_SECONDS);
+    setPromptMissed(false);
+    setMissedCount(0);
+    setCheckinStarted(true);
+  };
+
+  const handleFallbackToTimer = (reason: string) => {
+    setUsedFallback(true);
+    setFallbackReason(reason);
+    setProofMode('timer_taps');
+    if (soundPausedForMic) {
+      setSoundPausedForMic(false);
+      if (trigger.awakeBehavior !== 'stop_on_awake' && !soundSilencedByAwake) {
+        void onRestartSoundRef.current();
+      }
+    }
     if (!checkinStarted) {
-      promptTargetsRef.current = generateRandomPromptTimes();
-      checkinElapsedRef.current = 0;
-      confirmedCountRef.current = 0;
-      activePromptIdxRef.current = null;
-      promptWindowRef.current = PROMPT_WINDOW_SECONDS;
-      missedAlertFiredRef.current = false;
-      setTimerRemaining(CHECKIN_SECONDS);
-      setConfirmedCount(0);
-      setActivePromptIdx(null);
-      setPromptSecondsLeft(PROMPT_WINDOW_SECONDS);
-      setPromptMissed(false);
-      setMissedCount(0);
-      setCheckinStarted(true);
+      startTimerTaps();
+    }
+  };
+
+  const handleMicListeningChange = (listening: boolean) => {
+    setSoundPausedForMic(listening);
+    if (listening) {
+      onStopSoundNow();
+    } else if (
+      phaseRef.current !== 'done' &&
+      !soundSilencedByAwake &&
+      trigger.awakeBehavior !== 'stop_on_awake'
+    ) {
+      void onRestartSoundRef.current();
+    }
+  };
+
+  const handleTapAwake = () => {
+    if (proofMode === 'timer_taps' && !checkinStarted) {
+      startTimerTaps();
     }
 
     if (trigger.awakeBehavior === 'stop_on_awake' && !promptMissed) {
-      // Option (a): stop sound immediately, keep 2-minute habit check-in running
+      // Option (a): stop sound immediately, keep habit proof running
       onStopSoundNow();
       setSoundSilencedByAwake(true);
       setSoundPromptVisible(false);
@@ -262,17 +320,28 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
   const canFinishCheckin =
     timerRemaining === 0 && confirmedCount >= REQUIRED_PROMPTS && activePromptIdx === null;
 
-  const handleCompleteCheckin = async () => {
-    if (isSubmitting || !canFinishCheckin) return;
+  const completeWithMethod = async (method: WakeMethod, label: string) => {
+    if (isSubmitting || phase === 'done') return;
     setIsSubmitting(true);
+    setCompletedMethodLabel(label);
     const dur = Math.max(1, Math.floor((Date.now() - trigger.triggeredAt) / 1000));
     try {
-      await onFinishSuccess(dur);
+      await onFinishSuccess(dur, method);
       setDoneOutcome('success');
       setPhase('done');
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleCompleteCheckin = async () => {
+    if (!canFinishCheckin) return;
+    const method: WakeMethod =
+      trigger.habit === 'pray' && !usedFallback ? 'pray_timer' : 'fallback_timer';
+    await completeWithMethod(
+      method,
+      usedFallback ? 'Timer & random taps fallback' : 'Timer & random taps'
+    );
   };
 
   const secondsLeftToHold = Math.ceil((1 - holdProgress) * (HOLD_DURATION_MS / 1000));
@@ -300,8 +369,10 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
         <span className="text-sm font-semibold text-[#F4F7FB]">
           {promptMissed
             ? 'Missed check · Alarm restarted'
+            : soundPausedForMic
+            ? 'Alarm paused · Listening to voice'
             : soundSilencedByAwake
-            ? 'Alarm paused · Finish 2-min check'
+            ? 'Alarm paused · Finish check-in'
             : trigger.isTest
             ? 'Test alarm ringing'
             : 'Morning alarm ringing'}
@@ -390,7 +461,77 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
           </div>
         )}
 
-        {phase === 'checkin' && (
+        {phase === 'checkin' && proofMode !== 'timer_taps' && (
+          <div className="w-full space-y-5 animate-fade-up">
+            <div>
+              <p className="text-sm font-medium text-[#C6FF00]">
+                {habitDisplayName} · Proof check
+                {!soundSilencedByAwake && !soundPausedForMic ? ' · Alarm ringing' : ''}
+              </p>
+              <h1 className="mt-1.5 font-display text-3xl font-bold tracking-tight text-[#F4F7FB] sm:text-4xl">
+                {proofMode === 'read_photo'
+                  ? 'Show a page you are reading'
+                  : proofMode === 'exercise_motion'
+                  ? 'Get moving to stop the alarm'
+                  : 'Sing or hum to prove you are up'}
+              </h1>
+            </div>
+
+            {proofMode === 'read_photo' && (
+              <ReadPhotoProof
+                onVerified={() => {
+                  void completeWithMethod('read_photo', 'Page photo check');
+                }}
+                onFallback={handleFallbackToTimer}
+              />
+            )}
+
+            {proofMode === 'exercise_motion' && (
+              <ExerciseMotionProof
+                onVerified={() => {
+                  void completeWithMethod('exercise_motion', 'Motion sensor count');
+                }}
+                onFallback={handleFallbackToTimer}
+              />
+            )}
+
+            {proofMode === 'sing_mic' && (
+              <SingMicProof
+                onListeningChange={handleMicListeningChange}
+                onVerified={() => {
+                  void completeWithMethod('sing_mic', 'Sustained voice check');
+                }}
+                onFallback={handleFallbackToTimer}
+              />
+            )}
+
+            {steps.length > 0 && (
+              <div className="rounded-2xl border border-white/12 bg-[#0D131D]/90 p-4 text-left">
+                <p className="text-xs font-semibold text-[#C6FF00]">Steps for {habitDisplayName}</p>
+                <ol className="mt-2 space-y-2 text-sm text-[#E2E8F0]">
+                  {steps.map((s, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <span className="mt-0.5 shrink-0 font-mono text-xs text-[#C6FF00]">
+                        {idx + 1}.
+                      </span>
+                      <span className="min-w-0 flex-1 break-words leading-relaxed">{s}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPhase('ringing')}
+              className="min-h-[44px] w-full rounded-2xl text-sm font-medium text-[#8FA0B8] hover:text-[#F4F7FB]"
+            >
+              Back to alarm view
+            </button>
+          </div>
+        )}
+
+        {phase === 'checkin' && proofMode === 'timer_taps' && (
           <div className="w-full space-y-5 animate-fade-up">
             <div>
               <p className="text-sm font-medium text-[#C6FF00]">
@@ -406,6 +547,11 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
                   ? 'Check-in complete!'
                   : `Stay awake · ${formatMMSS(timerRemaining)}`}
               </h1>
+              {fallbackReason && (
+                <p className="mt-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-[#CBD5E1]">
+                  {fallbackReason}
+                </p>
+              )}
             </div>
 
             {/* Countdown ring & progress bar */}
@@ -569,10 +715,10 @@ export const RingingScreen: React.FC<RingingScreenProps> = ({
             <p className="mx-auto max-w-sm text-base text-[#CBD5E1]">
               {trigger.isTest
                 ? doneOutcome === 'success'
-                  ? 'Test alarm complete. Your live streak was not modified.'
+                  ? `Test complete (${completedMethodLabel ?? 'Habit check'}). Your live streak was not modified.`
                   : 'You held for 10 seconds. On a real alarm, this resets your streak to 0.'
                 : doneOutcome === 'success'
-                ? 'Wake-up recorded and your streak has been updated.'
+                ? `Wake-up recorded via ${completedMethodLabel ?? 'habit check'} and your streak has been updated.`
                 : 'Alarm stopped and your streak has been reset to 0.'}
             </p>
           </div>

@@ -137,5 +137,5 @@ export interface PartnerDayRecord {
   updatedAt?: unknown;
 }
 
-export type AppScreen = 'home' | 'alarms' | 'partner' | 'settings';
+export type AppScreen = 'home' | 'alarms' | 'progress' | 'partner' | 'settings';
 

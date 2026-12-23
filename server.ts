@@ -176,6 +176,156 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Stateless reading-page photo verification (photos are never stored on disk, DB, or Gemini servers).
+  app.post(
+    '/api/verify-read-photo',
+    express.json({ limit: '5mb' }),
+    async (req: Request, res: Response) => {
+      const authHeader = req.headers.authorization ?? '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const uid = await verifyFirebaseIdToken(token);
+      if (!uid) {
+        res.status(401).json({
+          error: 'Please sign in to verify your reading photo.',
+          fallbackRecommended: true,
+        });
+        return;
+      }
+
+      if (!checkRateLimit(`photo:${uid}`, 12, 60_000)) {
+        res.status(429).json({
+          error: 'Too many photo checks in a minute. Wait a moment or use timer and taps.',
+          fallbackRecommended: true,
+        });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({
+          error: 'Photo check is unavailable right now. Please use timer and taps.',
+          fallbackRecommended: true,
+        });
+        return;
+      }
+
+      const body = (req.body ?? {}) as { imageBase64?: unknown; mimeType?: unknown };
+      const rawMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+      const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+      if (!allowedMimes.has(rawMime)) {
+        res.status(400).json({
+          error: 'Unsupported image format. Please use a JPEG, PNG, or WebP photo.',
+          fallbackRecommended: true,
+        });
+        return;
+      }
+
+      let cleanBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+      const dataUriPrefix = /^data:image\/(?:jpeg|jpg|png|webp);base64,/i;
+      if (dataUriPrefix.test(cleanBase64)) {
+        cleanBase64 = cleanBase64.replace(dataUriPrefix, '');
+      }
+      // Remove any whitespace/newlines
+      cleanBase64 = cleanBase64.replace(/\s+/g, '');
+
+      if (!cleanBase64 || cleanBase64.length < 100 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+        res.status(400).json({
+          error: 'Invalid photo data. Please retake the photo or use timer and taps.',
+          fallbackRecommended: true,
+        });
+        return;
+      }
+
+      // Limit decoded size to ~3.5 MB
+      const approxBytes = Math.floor((cleanBase64.length * 3) / 4);
+      if (approxBytes > 3.5 * 1024 * 1024) {
+        res.status(413).json({
+          error: 'Photo is too large. Please try another shot or use timer and taps.',
+          fallbackRecommended: true,
+        });
+        return;
+      }
+
+      try {
+        const interaction = await ai.interactions.create(
+          {
+            model: 'gemini-helium',
+            input: [
+              {
+                type: 'image',
+                mime_type: rawMime,
+                data: cleanBase64,
+              },
+              {
+                type: 'text',
+                text: 'Decide if this is a photo of an open book page, printed article, magazine, journal, workbook, newspaper, or e-reader page showing readable text. Reject blank walls, ceilings, beds, selfies, dark/unreadable frames, pets, or random objects. Respond strictly with the requested JSON schema.',
+              },
+            ],
+            system_instruction:
+              'You verify morning reading habit check-in photos. Be fair and practical about morning lighting, but require a clearly recognizable page with text.',
+            generation_config: { thinking_level: 'low' },
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  isPage: {
+                    type: 'boolean',
+                    description: 'True only if the photo clearly shows a book or reading page with text.',
+                  },
+                  reason: {
+                    type: 'string',
+                    description: 'Short, friendly 1-sentence explanation for the user.',
+                  },
+                },
+                required: ['isPage', 'reason'],
+              },
+            },
+            store: false,
+          },
+          {
+            timeout_ms: 14_000,
+            retries: { strategy: 'none' },
+          }
+        );
+
+        const rawJson = (interaction.output_text ?? '').trim();
+        let parsed: { isPage?: unknown; reason?: unknown } = {};
+        try {
+          parsed = JSON.parse(rawJson) as { isPage?: unknown; reason?: unknown };
+        } catch {
+          res.status(502).json({
+            error: 'Could not interpret the photo check result. Please retry or use timer and taps.',
+            fallbackRecommended: true,
+          });
+          return;
+        }
+
+        const isPage = Boolean(parsed.isPage);
+        const reason =
+          typeof parsed.reason === 'string' && parsed.reason.trim().length > 0
+            ? parsed.reason.trim().slice(0, 180)
+            : isPage
+            ? 'Looks like a reading page!'
+            : 'We could not clearly see a page with text. Try taking a closer, brighter photo.';
+
+        res.json({ isPage, reason });
+      } catch (err) {
+        const info = getErrorSummary(err);
+        console.warn(
+          `Gemini read-photo check failed (${info.status ?? info.name}): ${info.message.slice(0, 200)}`
+        );
+        res.status(info.status === 429 ? 429 : 502).json({
+          error:
+            info.status === 429
+              ? 'Photo check quota reached right now. Please switch to timer and taps.'
+              : 'Photo check failed right now. Please try again or switch to timer and taps.',
+          fallbackRecommended: true,
+        });
+      }
+    }
+  );
+
   app.post('/api/habit-steps', async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization ?? '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';

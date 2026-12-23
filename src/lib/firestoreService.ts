@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -26,6 +27,7 @@ import type {
   UserProfile,
   UserSettings,
   UserStats,
+  WakeLogRecord,
   WakeMethod,
 } from '../types/riseup';
 
@@ -139,6 +141,27 @@ export async function fetchUserStats(uid: string): Promise<UserStats | null> {
     return snap.data() as UserStats;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchRecentWakeLogs(
+  uid: string,
+  maxLogs = 120
+): Promise<WakeLogRecord[]> {
+  const path = `users/${uid}/wakeLogs`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'wakeLogs'),
+      where('userId', '==', uid),
+      limit(Math.max(1, Math.min(200, maxLogs)))
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<WakeLogRecord, 'id'>),
+    }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
