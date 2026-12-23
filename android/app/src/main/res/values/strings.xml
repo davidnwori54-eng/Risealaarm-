@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RiseUp</string>
+    <string name="title_activity_main">RiseUp</string>
+    <string name="package_name">app.riseup.alarm</string>
+    <string name="custom_url_scheme">app.riseup.alarm</string>
+    <!-- Public OAuth Web Client ID for Google Sign-In ID token exchange (not a secret). -->
+    <string name="default_web_client_id">295033481637-iraedctlb34m76ml35ksvbllogoe2ba8.apps.googleusercontent.com</string>
+</resources>

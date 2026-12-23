@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Mic, MicOff, ShieldCheck, Timer } from 'lucide-react';
+import { RiseUpAlarm } from '../../alarm/capacitorBridge';
+import { isNativeAndroid } from '../../lib/runtimeConfig';
 
 interface SingMicProofProps {
   onListeningChange: (listening: boolean) => void;
@@ -77,6 +79,19 @@ export const SingMicProof: React.FC<SingMicProofProps> = ({
     setMessage('');
 
     try {
+      if (isNativeAndroid()) {
+        try {
+          const perm = await RiseUpAlarm.requestMicrophonePermission();
+          if (!perm.granted) {
+            setStatus('denied');
+            setMessage('Microphone permission was denied. Enable Microphone in Settings or use timer and taps.');
+            return;
+          }
+        } catch {
+          // Continue to WebView getUserMedia fallback
+        }
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,

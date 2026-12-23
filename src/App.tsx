@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
-  signInWithPopup,
-  signOut,
   type User,
 } from 'firebase/auth';
 import { AlarmClock, BarChart3, Home, Plus, Settings, Users } from 'lucide-react';
 import { getAlarmEngine, type AlarmTriggerPayload } from './alarm';
+import { RiseUpAlarm } from './alarm/capacitorBridge';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeScreen } from './components/HomeScreen';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -18,7 +17,9 @@ import { RingingScreen } from './components/RingingScreen';
 import { SetAlarmScreen } from './components/SetAlarmScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { SignInScreen } from './components/SignInScreen';
-import { auth, googleProvider, isFirestoreOfflineError, testFirestoreConnection } from './lib/firebase';
+import { auth, isFirestoreOfflineError, testFirestoreConnection } from './lib/firebase';
+import { formatAuthErrorMessage, signInWithGoogle, signOutEverywhere } from './lib/googleAuth';
+import { isNativeAndroid } from './lib/runtimeConfig';
 import {
   createAlarm,
   createCustomHabit,
@@ -334,10 +335,20 @@ function RiseUpShell() {
     user?.displayName,
   ]);
 
-  // Keep alarm engine synchronized and listening while app is open
+  // Keep alarm engine synchronized and listening (and schedule native Android alarms)
   useEffect(() => {
-    alarmEngine.syncAlarms(alarms);
-  }, [alarmEngine, alarms]);
+    alarmEngine.syncAlarms(alarms, { vibrateEnabled: settings.vibrateEnabled });
+  }, [alarmEngine, alarms, settings.vibrateEnabled]);
+
+  // On native Android, request notification permission once after onboarding
+  const androidPermPromptedRef = useRef(false);
+  useEffect(() => {
+    if (!isNativeAndroid() || !uid || !onboardingComplete || androidPermPromptedRef.current) {
+      return;
+    }
+    androidPermPromptedRef.current = true;
+    void RiseUpAlarm.requestNotificationPermission().catch(() => {});
+  }, [uid, onboardingComplete]);
 
   const enrichTriggerPayload = useCallback(
     (payload: AlarmTriggerPayload): AlarmTriggerPayload => {
@@ -389,21 +400,16 @@ function RiseUpShell() {
     setAuthError(null);
     try {
       await handleUnlockAudio();
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in could not be completed.';
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Sign-in was cancelled. Tap Continue with Google to try again.');
-      } else {
-        setAuthError(msg);
-      }
+      setAuthError(formatAuthErrorMessage(err));
     }
   };
 
   const handleSignOut = async () => {
     alarmEngine.stopRinging();
     setActiveTrigger(null);
-    await signOut(auth);
+    await signOutEverywhere();
   };
 
   const handleOnboardingComplete = async (data: {

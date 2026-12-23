@@ -46,7 +46,7 @@ export interface AlarmRingOptions {
  */
 export interface AlarmEngine {
   readonly mode: 'web' | 'capacitor';
-  syncAlarms(alarms: AlarmRecord[]): void;
+  syncAlarms(alarms: AlarmRecord[], options?: { vibrateEnabled?: boolean }): void;
   start(onTrigger: (payload: AlarmTriggerPayload) => void): void;
   stop(): void;
   triggerNow(alarm: AlarmRecord, isTest?: boolean, overrides?: Partial<AlarmTriggerPayload>): void;

@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { apiUrl } from './runtimeConfig';
 import type { HabitSourceLink } from '../types/riseup';
 
 export interface GeneratedHabitStepsResponse {
@@ -50,7 +51,7 @@ export async function generateHabitSteps(params: {
 
   try {
     const token = await user.getIdToken();
-    const response = await fetch('/api/habit-steps', {
+    const response = await fetch(apiUrl('/api/habit-steps'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

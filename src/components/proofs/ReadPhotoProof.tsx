@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Loader2, RefreshCw, ShieldCheck, Timer } from 'lucide-react';
+import { RiseUpAlarm } from '../../alarm/capacitorBridge';
 import { compressPhotoToBase64, verifyReadPhoto, type ReadPhotoVerifyError } from '../../lib/photoProofApi';
+import { isNativeAndroid } from '../../lib/runtimeConfig';
 
 interface ReadPhotoProofProps {
   onVerified: () => void;
@@ -106,7 +108,19 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({
     }
   };
 
-  const openCameraPicker = () => {
+  const openCameraPicker = async () => {
+    if (isNativeAndroid()) {
+      try {
+        const perm = await RiseUpAlarm.requestCameraPermission();
+        if (!perm.granted) {
+          setStatus('error');
+          setFeedback('Camera permission was denied. Enable Camera in Android Settings or switch to timer and taps.');
+          return;
+        }
+      } catch {
+        // Fall through to standard file picker if native check is unavailable
+      }
+    }
     try {
       inputRef.current?.click();
     } catch {
@@ -187,7 +201,9 @@ export const ReadPhotoProof: React.FC<ReadPhotoProofProps> = ({
           <button
             type="button"
             disabled={status === 'checking'}
-            onClick={openCameraPicker}
+            onClick={() => {
+              void openCameraPicker();
+            }}
             className="volt-glow inline-flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-5 text-base font-bold text-[#06090F] transition-transform active:scale-[0.98] disabled:opacity-60"
           >
             {status === 'rejected' || status === 'error' ? (

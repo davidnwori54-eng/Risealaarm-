@@ -9,6 +9,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { CustomHabitInput } from '../lib/firestoreService';
+import { isNativeAndroid } from '../lib/runtimeConfig';
 import type {
   AlarmTone,
   AwakeBehavior,
@@ -16,6 +17,7 @@ import type {
   UserProfile,
   UserSettings,
 } from '../types/riseup';
+import { AndroidPermissionsCard } from './AndroidPermissionsCard';
 import { CustomHabitModal } from './CustomHabitModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -84,6 +86,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </span>
         )}
       </div>
+
+      {isNativeAndroid() && <AndroidPermissionsCard />}
 
       {/* When I tap I'm awake */}
       <section className="space-y-4 rounded-3xl border border-white/10 bg-[#0D131D] p-6 sm:p-8">

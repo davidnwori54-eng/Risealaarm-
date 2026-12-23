@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreErrors';
+import { getPublicAppOrigin } from './runtimeConfig';
 import type {
   AlarmRecord,
   PartnerDayRecord,
@@ -52,8 +53,7 @@ export function generateInviteToken(): string {
 }
 
 export function buildInviteUrl(token: string): string {
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://riseup.app';
+  const origin = getPublicAppOrigin();
   return `${origin}/?invite=${encodeURIComponent(token)}`;
 }
 

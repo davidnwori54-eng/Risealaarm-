@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { apiUrl } from './runtimeConfig';
 
 export interface ReadPhotoVerifyResponse {
   isPage: boolean;
@@ -84,7 +85,7 @@ export async function verifyReadPhoto(
   }
 
   try {
-    const response = await fetch('/api/verify-read-photo', {
+    const response = await fetch(apiUrl('/api/verify-read-photo'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

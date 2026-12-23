@@ -170,6 +170,38 @@ function getErrorSummary(err: unknown): { status?: number; name: string; message
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Strict origin allowlist so the Capacitor Android app can call /api/* over HTTPS
+  // without opening wildcard CORS on authenticated endpoints.
+  const defaultAllowedOrigins = [
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+    'https://ais-pre-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app',
+    'https://ais-dev-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app',
+  ];
+  const envAllowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const allowedOrigins = new Set([...defaultAllowedOrigins, ...envAllowedOrigins]);
+
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Max-Age', '86400');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(origin && allowedOrigins.has(origin) ? 204 : 403).end();
+      return;
+    }
+    next();
+  });
+
   const smallJsonParser = express.json({ limit: '16kb' });
   const photoJsonParser = express.json({ limit: '5mb' });
   app.use((req, res, next) => {

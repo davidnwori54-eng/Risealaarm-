@@ -1,5 +1,7 @@
-import { WebAlarmEngine } from './webAlarmEngine';
+import { isNativeAndroid } from '../lib/runtimeConfig';
+import { CapacitorAlarmEngine } from './capacitorAlarmEngine';
 import type { AlarmEngine } from './types';
+import { WebAlarmEngine } from './webAlarmEngine';
 
 export * from './types';
 export * from './schedule';
@@ -8,12 +10,13 @@ let singletonEngine: AlarmEngine | null = null;
 
 /**
  * Returns the active platform AlarmEngine.
- * Future Capacitor integration: detect Capacitor.isNativePlatform() here
- * and return a CapacitorAlarmEngine implementing the same AlarmEngine contract.
+ * - On web/PWA: uses WebAlarmEngine (open-app scheduler + Web Audio).
+ * - On Capacitor Android: uses CapacitorAlarmEngine (native AlarmManager, foreground service,
+ *   full-screen lockscreen notification, and reboot recovery).
  */
 export function getAlarmEngine(): AlarmEngine {
   if (!singletonEngine) {
-    singletonEngine = new WebAlarmEngine();
+    singletonEngine = isNativeAndroid() ? new CapacitorAlarmEngine() : new WebAlarmEngine();
   }
   return singletonEngine;
 }
