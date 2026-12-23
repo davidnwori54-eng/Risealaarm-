@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "Outfit", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --color-obsidian: #06090F;
+  --color-surface: #0D131D;
+  --color-surface-elevated: #141D2B;
+  --color-volt: #C6FF00;
+  --color-volt-dim: #9FCC00;
+  --color-signal: #FF4D2E;
+  --color-cyan-habit: #00E5FF;
+  --color-amber-habit: #FFB800;
+  --color-magenta-habit: #FF3B9A;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #06090F;
+  --bg-surface: #0D131D;
+  --bg-elevated: #141D2B;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F4F7FB;
+  --text-muted: #8FA0B8;
+  --accent-volt: #C6FF00;
+  --accent-signal: #FF4D2E;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+/* Smooth safe-area helpers for standalone PWAs and future Capacitor wrappers */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Subtle neon glow strictly reserved for primary focal elements */
+.volt-glow {
+  box-shadow: 0 0 28px rgba(198, 255, 0, 0.24), 0 0 8px rgba(198, 255, 0, 0.14);
+}
+
+.signal-glow {
+  box-shadow: 0 0 36px rgba(255, 77, 46, 0.34), 0 0 12px rgba(255, 77, 46, 0.2);
+}
+
+.tabular-clock {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+@keyframes ring-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.08;
+  }
+}
+
+@keyframes ring-shake {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  15% { transform: translateX(-3px) rotate(-3deg); }
+  30% { transform: translateX(3px) rotate(3deg); }
+  45% { transform: translateX(-2px) rotate(-2deg); }
+  60% { transform: translateX(2px) rotate(2deg); }
+  75% { transform: translateX(0) rotate(0deg); }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-ring-pulse {
+  animation: ring-pulse 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-ring-shake {
+  animation: ring-shake 0.9s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: fade-up 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ring-pulse,
+  .animate-ring-shake,
+  .animate-fade-up {
+    animation: none !important;
+  }
+}

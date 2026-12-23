@@ -1,0 +1,6 @@
+{
+  "name": "RiseUp",
+  "description": "An installable wake-up alarm PWA that keeps ringing until you prove you started your morning habit.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

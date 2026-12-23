@@ -1,0 +1,566 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and onboarding preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this profile.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address (private PII).",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Preferred first or display name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "goals": {
+          "type": "array",
+          "description": "Selected morning wake-up goals (up to 5 strings)."
+        },
+        "selectedHabits": {
+          "type": "array",
+          "description": "Primary morning habits chosen by the user (1 to 4 items)."
+        },
+        "onboardingComplete": {
+          "type": "boolean",
+          "description": "Whether onboarding has been completed."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone identifier.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "goals",
+        "selectedHabits",
+        "onboardingComplete",
+        "timezone",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User alarm behavior and audio preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "awakeBehavior": {
+          "type": "string",
+          "enum": ["stop_on_awake", "keep_ringing"],
+          "description": "Whether tapping I'm awake stops the alarm or keeps it ringing until habit check finishes."
+        },
+        "alarmVolume": {
+          "type": "integer",
+          "description": "Default alarm playback volume percentage (10 to 100)."
+        },
+        "vibrateEnabled": {
+          "type": "boolean",
+          "description": "Whether supported devices should vibrate while ringing."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "awakeBehavior",
+        "alarmVolume",
+        "vibrateEnabled",
+        "updatedAt"
+      ]
+    },
+    "CustomHabit": {
+      "title": "CustomHabit",
+      "description": "User-created morning habit with editable steps and optional grounded web source links.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Custom habit title.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional context or goal notes for generating steps.",
+          "maxLength": 200
+        },
+        "steps": {
+          "type": "array",
+          "description": "0 to 7 simple morning starter steps."
+        },
+        "sources": {
+          "type": "array",
+          "description": "0 to 8 grounded web source references ({ title, url })."
+        },
+        "stepsSource": {
+          "type": "string",
+          "enum": ["gemini", "manual", "none"],
+          "description": "Origin of the saved habit steps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "notes",
+        "steps",
+        "sources",
+        "stepsSource",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserStats": {
+      "title": "UserStats",
+      "description": "Minimal wake-up streak summary for the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Current consecutive wake-up streak."
+        },
+        "longestStreak": {
+          "type": "integer",
+          "description": "All-time longest consecutive wake-up streak."
+        },
+        "totalWins": {
+          "type": "integer",
+          "description": "Total completed morning wake-ups."
+        },
+        "totalMisses": {
+          "type": "integer",
+          "description": "Total missed or emergency-stopped wake-ups."
+        },
+        "lastOutcome": {
+          "type": "string",
+          "enum": ["none", "success", "missed"],
+          "description": "Most recent wake-up result."
+        },
+        "lastWakeAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp of the most recent recorded wake-up event."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when stats were last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "streak",
+        "longestStreak",
+        "totalWins",
+        "totalMisses",
+        "lastOutcome",
+        "updatedAt"
+      ]
+    },
+    "Alarm": {
+      "title": "Alarm",
+      "description": "Scheduled morning wake-up alarm tied to a built-in or custom habit.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "time": {
+          "type": "string",
+          "description": "24-hour alarm time in HH:mm format.",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "days": {
+          "type": "array",
+          "description": "Days of week (0 = Sunday to 6 = Saturday). Empty array means ring once."
+        },
+        "habit": {
+          "type": "string",
+          "enum": ["read", "pray", "sing", "exercise", "custom"],
+          "description": "Morning habit required to dismiss the alarm."
+        },
+        "customHabitId": {
+          "type": "string",
+          "description": "Optional ID of a custom habit when habit is 'custom'.",
+          "maxLength": 128
+        },
+        "customHabitName": {
+          "type": "string",
+          "description": "Optional display snapshot of the custom habit name.",
+          "maxLength": 50
+        },
+        "label": {
+          "type": "string",
+          "description": "Short optional label for the alarm.",
+          "maxLength": 60
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "pulse",
+            "horizon",
+            "chime",
+            "siren",
+            "baby_cry",
+            "rooster",
+            "klaxon",
+            "foghorn",
+            "buzzer",
+            "radar"
+          ],
+          "description": "Synthesized alarm sound profile."
+        },
+        "volume": {
+          "type": "integer",
+          "description": "Optional per-alarm volume override (10 to 100)."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the alarm is armed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "time",
+        "days",
+        "habit",
+        "label",
+        "tone",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WakeLog": {
+      "title": "WakeLog",
+      "description": "Immutable wake-up outcome record (success or emergency stop miss).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "alarmId": {
+          "type": "string",
+          "description": "Associated alarm document ID or manual-test.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "habit": {
+          "type": "string",
+          "enum": ["read", "pray", "sing", "exercise", "custom"],
+          "description": "Habit scheduled for this wake-up."
+        },
+        "customHabitName": {
+          "type": "string",
+          "description": "Optional custom habit name snapshot.",
+          "maxLength": 50
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["success", "missed"],
+          "description": "Whether the user completed the wake-up or triggered emergency stop."
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "quick_checkin",
+            "emergency_stop",
+            "read_photo",
+            "exercise_motion",
+            "sing_mic",
+            "pray_timer",
+            "fallback_timer"
+          ],
+          "description": "How the alarm was stopped."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Seconds from ringing start to dismissal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when outcome was recorded."
+        }
+      },
+      "required": [
+        "userId",
+        "alarmId",
+        "habit",
+        "outcome",
+        "method",
+        "durationSeconds",
+        "createdAt"
+      ]
+    },
+    "PartnerInvite": {
+      "title": "PartnerInvite",
+      "description": "Single-use, 7-day expiring private invite token for linking an accountability partner. Contains no email, goals, habits, or steps.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "Unguessable CSPRNG URL-safe invite token matching the document ID.",
+          "minLength": 24,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user sending the invite.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Display name snapshot shown on the invite preview (no email or habits).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined", "revoked"],
+          "description": "Lifecycle state. Once changed from pending, the invite is locked."
+        },
+        "acceptedBy": {
+          "type": "string",
+          "description": "Partner Firebase Auth UID set only when accepted.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the invite was created."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp (up to 7 days from creation), enforced on the server."
+        },
+        "respondedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when accepted, declined, or revoked."
+        }
+      },
+      "required": [
+        "token",
+        "ownerId",
+        "ownerName",
+        "status",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "PartnerSummary": {
+      "title": "PartnerSummary",
+      "description": "PII-isolated summary card shared strictly with one active accountability partner. Contains only name, current streak, and pairing state (no email, goals, habits, or steps).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Owner display name shown to the accountability partner.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Current consecutive morning wake-up streak."
+        },
+        "partnerId": {
+          "type": "string",
+          "description": "Active partner Firebase Auth UID, or empty string when unlinked.",
+          "maxLength": 128
+        },
+        "partnerName": {
+          "type": "string",
+          "description": "Active partner display name snapshot (no email), or empty string when unlinked.",
+          "maxLength": 60
+        },
+        "activeInviteToken": {
+          "type": "string",
+          "description": "Most recent invite token used for creating/accepting a link, or empty string.",
+          "maxLength": 128
+        },
+        "nextDueDeadlineAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional timestamp of the next enabled alarm due time plus 60 minutes, allowing Spark-plan missed-day detection when the partner opens the app without revealing habits or alarm labels."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when summary was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when summary was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "currentStreak",
+        "partnerId",
+        "partnerName",
+        "activeInviteToken",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PartnerDayResult": {
+      "title": "PartnerDayResult",
+      "description": "Single day wake-up outcome visible to the owner and their linked accountability partner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching parent summary.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Calendar date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+        },
+        "result": {
+          "type": "string",
+          "enum": ["success", "emergency_stop", "missed"],
+          "description": "Daily result shown to partner: success, emergency_stop, or missed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this day's result was recorded."
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "result",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile document per authenticated user."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User alarm settings document (settingId = 'preferences')."
+    },
+    "/users/{userId}/customHabits/{habitId}": {
+      "schema": { "$ref": "#/entities/CustomHabit" },
+      "description": "User-defined custom morning habits with editable steps and grounded source links."
+    },
+    "/users/{userId}/stats/{statId}": {
+      "schema": { "$ref": "#/entities/UserStats" },
+      "description": "Streak and wake-up summary document (statId = 'current')."
+    },
+    "/users/{userId}/alarms/{alarmId}": {
+      "schema": { "$ref": "#/entities/Alarm" },
+      "description": "User's scheduled wake-up alarms."
+    },
+    "/users/{userId}/wakeLogs/{logId}": {
+      "schema": { "$ref": "#/entities/WakeLog" },
+      "description": "Immutable wake-up outcome history."
+    },
+    "/partnerInvites/{token}": {
+      "schema": { "$ref": "#/entities/PartnerInvite" },
+      "description": "Private single-use 7-day accountability partner invites (list disabled)."
+    },
+    "/partnerSummaries/{ownerId}": {
+      "schema": { "$ref": "#/entities/PartnerSummary" },
+      "description": "Isolated summary card readable only by the owner and their single active partner."
+    },
+    "/partnerSummaries/{ownerId}/days/{dateKey}": {
+      "schema": { "$ref": "#/entities/PartnerDayResult" },
+      "description": "Daily success, emergency_stop, or missed records readable only by owner and active partner."
+    }
+  }
+}

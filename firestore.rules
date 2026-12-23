@@ -1,0 +1,801 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHabit(habit) {
+      return habit is string && habit in ['read', 'pray', 'sing', 'exercise', 'custom'];
+    }
+
+    function isValidTone(tone) {
+      return tone is string && tone in [
+        'pulse',
+        'horizon',
+        'chime',
+        'siren',
+        'baby_cry',
+        'rooster',
+        'klaxon',
+        'foghorn',
+        'buzzer',
+        'radar'
+      ];
+    }
+
+    function isValidAlarmTime(t) {
+      return t is string && t.size() == 5 && t.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidDaysList(days) {
+      return days is list
+        && days.size() <= 7
+        && (days.size() == 0 || (days[0] is int && days.hasOnly([0, 1, 2, 3, 4, 5, 6])));
+    }
+
+    function isValidHabitsList(habits) {
+      return habits is list
+        && habits.size() >= 1
+        && habits.size() <= 4
+        && habits[0] is string
+        && habits.hasOnly(['read', 'pray', 'sing', 'exercise']);
+    }
+
+    function isValidGoalsList(goals) {
+      return goals is list
+        && goals.size() <= 5
+        && (goals.size() == 0 || (goals[0] is string && goals[0].size() >= 1 && goals[0].size() <= 60));
+    }
+
+    function isValidStepsList(steps) {
+      return steps is list
+        && steps.size() <= 7
+        && (steps.size() == 0 || (steps[0] is string && steps[0].size() >= 1 && steps[0].size() <= 160));
+    }
+
+    function isValidSourceEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['title', 'url'])
+        && entry.keys().hasOnly(['title', 'url'])
+        && entry.title is string && entry.title.size() >= 1 && entry.title.size() <= 120
+        && entry.url is string && entry.url.size() >= 8 && entry.url.size() <= 500
+        && entry.url.matches('^https?://.*');
+    }
+
+    function isValidSourcesList(sources) {
+      return sources is list
+        && sources.size() <= 8
+        && (sources.size() == 0 || isValidSourceEntry(sources[0]));
+    }
+
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function userProfileExistsAfter(userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidInviteToken(token) {
+      return token is string
+        && token.size() >= 24
+        && token.size() <= 128
+        && token.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string
+        && dateKey.size() == 10
+        && dateKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isActivePartner(ownerId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/partnerSummaries/$(ownerId))
+        && get(/databases/$(database)/documents/partnerSummaries/$(ownerId)).data.partnerId == request.auth.uid
+        && get(/databases/$(database)/documents/partnerSummaries/$(ownerId)).data.partnerId != '';
+    }
+
+    function partnerSummaryExists(ownerId) {
+      return exists(/databases/$(database)/documents/partnerSummaries/$(ownerId));
+    }
+
+    function partnerSummaryExistsAfter(ownerId) {
+      return existsAfter(/databases/$(database)/documents/partnerSummaries/$(ownerId));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'email',
+          'displayName',
+          'goals',
+          'selectedHabits',
+          'onboardingComplete',
+          'timezone',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'email',
+          'displayName',
+          'goals',
+          'selectedHabits',
+          'onboardingComplete',
+          'timezone',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && isValidGoalsList(data.goals)
+        && isValidHabitsList(data.selectedHabits)
+        && data.onboardingComplete is bool
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'awakeBehavior',
+          'alarmVolume',
+          'vibrateEnabled',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'awakeBehavior',
+          'alarmVolume',
+          'vibrateEnabled',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.awakeBehavior is string && data.awakeBehavior in ['stop_on_awake', 'keep_ringing']
+        && data.alarmVolume is int && data.alarmVolume >= 10 && data.alarmVolume <= 100
+        && data.vibrateEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomHabit(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'name',
+          'notes',
+          'steps',
+          'sources',
+          'stepsSource',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'name',
+          'notes',
+          'steps',
+          'sources',
+          'stepsSource',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 50
+        && data.notes is string && data.notes.size() <= 200
+        && isValidStepsList(data.steps)
+        && isValidSourcesList(data.sources)
+        && data.stepsSource is string && data.stepsSource in ['gemini', 'manual', 'none']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserStats(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'streak',
+          'longestStreak',
+          'totalWins',
+          'totalMisses',
+          'lastOutcome',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'streak',
+          'longestStreak',
+          'totalWins',
+          'totalMisses',
+          'lastOutcome',
+          'lastWakeAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.streak is int && data.streak >= 0 && data.streak <= 100000
+        && data.longestStreak is int && data.longestStreak >= 0 && data.longestStreak <= 100000
+        && data.longestStreak >= data.streak
+        && data.totalWins is int && data.totalWins >= 0 && data.totalWins <= 1000000
+        && data.totalMisses is int && data.totalMisses >= 0 && data.totalMisses <= 1000000
+        && data.lastOutcome is string && data.lastOutcome in ['none', 'success', 'missed']
+        && (!data.keys().hasAny(['lastWakeAt']) || data.lastWakeAt is timestamp)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlarm(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'time',
+          'days',
+          'habit',
+          'label',
+          'tone',
+          'enabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'time',
+          'days',
+          'habit',
+          'customHabitId',
+          'customHabitName',
+          'label',
+          'tone',
+          'volume',
+          'enabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidAlarmTime(data.time)
+        && isValidDaysList(data.days)
+        && isValidHabit(data.habit)
+        && (!data.keys().hasAny(['customHabitId']) || (data.customHabitId is string && (data.customHabitId == '' || isValidId(data.customHabitId))))
+        && (!data.keys().hasAny(['customHabitName']) || (data.customHabitName is string && data.customHabitName.size() <= 50))
+        && (!data.keys().hasAny(['volume']) || (data.volume is int && data.volume >= 10 && data.volume <= 100))
+        && data.label is string && data.label.size() <= 60
+        && isValidTone(data.tone)
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWakeLog(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'alarmId',
+          'habit',
+          'outcome',
+          'method',
+          'durationSeconds',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'alarmId',
+          'habit',
+          'customHabitName',
+          'outcome',
+          'method',
+          'durationSeconds',
+          'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.alarmId)
+        && isValidHabit(data.habit)
+        && (!data.keys().hasAny(['customHabitName']) || (data.customHabitName is string && data.customHabitName.size() <= 50))
+        && data.outcome is string && data.outcome in ['success', 'missed']
+        && data.method is string && data.method in [
+          'quick_checkin',
+          'emergency_stop',
+          'read_photo',
+          'exercise_motion',
+          'sing_mic',
+          'pray_timer',
+          'fallback_timer'
+        ]
+        && data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPartnerInviteCreate(data, token) {
+      return data.keys().hasAll([
+          'token',
+          'ownerId',
+          'ownerName',
+          'status',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'token',
+          'ownerId',
+          'ownerName',
+          'status',
+          'createdAt',
+          'expiresAt'
+        ])
+        && isValidInviteToken(data.token)
+        && data.token == token
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60
+        && data.status == 'pending'
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isValidPartnerSummary(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'displayName',
+          'currentStreak',
+          'partnerId',
+          'partnerName',
+          'activeInviteToken',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'currentStreak',
+          'partnerId',
+          'partnerName',
+          'activeInviteToken',
+          'nextDueDeadlineAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 100000
+        && data.partnerId is string && (data.partnerId == '' || isValidId(data.partnerId))
+        && data.partnerName is string && data.partnerName.size() <= 60
+        && data.activeInviteToken is string && (data.activeInviteToken == '' || isValidInviteToken(data.activeInviteToken))
+        && (!data.keys().hasAny(['nextDueDeadlineAt']) || data.nextDueDeadlineAt == null || data.nextDueDeadlineAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerDay(data, ownerId, dateKey) {
+      return data.keys().hasAll([
+          'ownerId',
+          'date',
+          'result',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'date',
+          'result',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && isValidDateKey(data.date)
+        && data.date == dateKey
+        && data.result is string && data.result in ['success', 'emergency_stop', 'missed']
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().email == request.auth.token.email;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'goals',
+          'selectedHabits',
+          'onboardingComplete',
+          'timezone',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // Alarm behavior & audio settings
+      match /settings/{settingId} {
+        allow get: if isValidId(userId) && isValidId(settingId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && settingId == 'preferences'
+          && isValidUserSettings(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && userProfileExistsAfter(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && settingId == 'preferences'
+          && isValidUserSettings(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'awakeBehavior',
+            'alarmVolume',
+            'vibrateEnabled',
+            'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      // User-defined custom ("Other") habits with steps & source links
+      match /customHabits/{habitId} {
+        allow get: if isValidId(userId) && isValidId(habitId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(habitId)
+          && isValidCustomHabit(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(habitId)
+          && isValidCustomHabit(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'notes',
+            'steps',
+            'sources',
+            'stepsSource',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(habitId) && isVerifiedOwner(userId);
+      }
+
+      // Minimal streak & wake-up stats (zero initial state enforced)
+      match /stats/{statId} {
+        allow get: if isValidId(userId) && isValidId(statId) && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && statId == 'current'
+          && isValidUserStats(incoming(), userId)
+          && incoming().streak == 0
+          && incoming().longestStreak == 0
+          && incoming().totalWins == 0
+          && incoming().totalMisses == 0
+          && incoming().lastOutcome == 'none'
+          && incoming().updatedAt == request.time
+          && userProfileExistsAfter(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && statId == 'current'
+          && isValidUserStats(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && (
+            (
+              // Action: Record wake-up success
+              incoming().lastOutcome == 'success'
+              && incoming().streak == existing().streak + 1
+              && incoming().longestStreak >= existing().longestStreak
+              && (
+                (incoming().streak > existing().longestStreak && incoming().longestStreak == incoming().streak) ||
+                (incoming().streak <= existing().longestStreak && incoming().longestStreak == existing().longestStreak)
+              )
+              && incoming().totalWins == existing().totalWins + 1
+              && incoming().totalMisses == existing().totalMisses
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'streak',
+                'longestStreak',
+                'totalWins',
+                'lastOutcome',
+                'lastWakeAt',
+                'updatedAt'
+              ])
+            ) || (
+              // Action: Record emergency stop / miss (breaks streak to 0)
+              incoming().lastOutcome == 'missed'
+              && incoming().streak == 0
+              && incoming().totalMisses == existing().totalMisses + 1
+              && incoming().totalWins == existing().totalWins
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'streak',
+                'totalMisses',
+                'lastOutcome',
+                'lastWakeAt',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // Alarms subcollection
+      match /alarms/{alarmId} {
+        allow get: if isValidId(userId) && isValidId(alarmId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(alarmId)
+          && isValidAlarm(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(alarmId)
+          && isValidAlarm(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'time',
+            'days',
+            'habit',
+            'customHabitId',
+            'customHabitName',
+            'label',
+            'tone',
+            'volume',
+            'enabled',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(alarmId) && isVerifiedOwner(userId);
+      }
+
+      // Immutable wake-up logs subcollection
+      match /wakeLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(logId)
+          && isValidWakeLog(incoming(), userId)
+          && incoming().createdAt == request.time
+          && userProfileExists(userId);
+
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Accountability Partner Invites (single-use, 7-day expiry, no listing) ---
+    match /partnerInvites/{token} {
+      // Only a signed-in user who already holds the exact unguessable token may read it
+      allow get: if isValidInviteToken(token) && isSignedIn();
+      allow list: if false;
+
+      allow create: if isValidInviteToken(token)
+        && isVerifiedUser()
+        && isValidPartnerInviteCreate(incoming(), token)
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(7, 'd') + duration.value(5, 'm')
+        && partnerSummaryExistsAfter(incoming().ownerId);
+
+      allow update: if isValidInviteToken(token)
+        && existing().status == 'pending'
+        && incoming().token == existing().token
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerName == existing().ownerName
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().respondedAt == request.time
+        && (
+          (
+            // Action: Owner revokes pending invite
+            isVerifiedOwner(existing().ownerId)
+            && incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'respondedAt'])
+          ) || (
+            // Action: Partner accepts valid, unexpired invite atomically with summary link
+            isVerifiedUser()
+            && existing().ownerId != request.auth.uid
+            && request.time <= existing().expiresAt
+            && incoming().status == 'accepted'
+            && incoming().acceptedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedBy', 'respondedAt'])
+            && partnerSummaryExistsAfter(existing().ownerId)
+            && getAfter(/databases/$(database)/documents/partnerSummaries/$(existing().ownerId)).data.partnerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/partnerSummaries/$(existing().ownerId)).data.activeInviteToken == token
+          ) || (
+            // Action: Partner declines pending invite
+            isVerifiedUser()
+            && existing().ownerId != request.auth.uid
+            && incoming().status == 'declined'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'respondedAt'])
+          )
+        );
+
+      allow delete: if isValidInviteToken(token) && isVerifiedOwner(existing().ownerId);
+    }
+
+    // --- Accountability Partner Summary (strictly isolated from /users PII) ---
+    match /partnerSummaries/{ownerId} {
+      allow get: if isValidId(ownerId) && (
+        isOwner(ownerId) ||
+        (isSignedIn() && existing().partnerId == request.auth.uid && existing().partnerId != '')
+      );
+      // Secure list query: forces client to filter where('partnerId', '==', auth.uid)
+      allow list: if isSignedIn() && existing().partnerId == request.auth.uid;
+
+      allow create: if isValidId(ownerId)
+        && isVerifiedOwner(ownerId)
+        && isValidPartnerSummary(incoming(), ownerId)
+        && incoming().partnerId == ''
+        && incoming().partnerName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userProfileExists(ownerId);
+
+      allow update: if isValidId(ownerId)
+        && isValidPartnerSummary(incoming(), ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Action: Owner updates display name, streak, next deadline, or active invite token
+            isVerifiedOwner(ownerId)
+            && incoming().partnerId == existing().partnerId
+            && incoming().partnerName == existing().partnerName
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'currentStreak',
+              'nextDueDeadlineAt',
+              'activeInviteToken',
+              'updatedAt'
+            ])
+          ) || (
+            // Action: Owner removes their linked partner
+            isVerifiedOwner(ownerId)
+            && incoming().partnerId == ''
+            && incoming().partnerName == ''
+            && incoming().activeInviteToken == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'partnerId',
+              'partnerName',
+              'activeInviteToken',
+              'updatedAt'
+            ])
+          ) || (
+            // Action: Active partner leaves the partnership
+            isVerifiedUser()
+            && existing().partnerId == request.auth.uid
+            && existing().partnerId != ''
+            && incoming().partnerId == ''
+            && incoming().partnerName == ''
+            && incoming().activeInviteToken == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'partnerId',
+              'partnerName',
+              'activeInviteToken',
+              'updatedAt'
+            ])
+          ) || (
+            // Action: Partner accepts an unexpired pending invite atomically
+            isVerifiedUser()
+            && ownerId != request.auth.uid
+            && existing().partnerId == ''
+            && incoming().partnerId == request.auth.uid
+            && incoming().partnerName.size() >= 1
+            && isValidInviteToken(incoming().activeInviteToken)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'partnerId',
+              'partnerName',
+              'activeInviteToken',
+              'updatedAt'
+            ])
+            && exists(/databases/$(database)/documents/partnerInvites/$(incoming().activeInviteToken))
+            && get(/databases/$(database)/documents/partnerInvites/$(incoming().activeInviteToken)).data.ownerId == ownerId
+            && get(/databases/$(database)/documents/partnerInvites/$(incoming().activeInviteToken)).data.status == 'pending'
+            && request.time <= get(/databases/$(database)/documents/partnerInvites/$(incoming().activeInviteToken)).data.expiresAt
+            && getAfter(/databases/$(database)/documents/partnerInvites/$(incoming().activeInviteToken)).data.status == 'accepted'
+            && getAfter(/databases/$(database)/documents/partnerInvites/$(incoming().activeInviteToken)).data.acceptedBy == request.auth.uid
+          )
+        );
+
+      allow delete: if isValidId(ownerId) && isVerifiedOwner(ownerId);
+
+      // Daily results visible only to owner and active linked partner (no habits/goals/email)
+      match /days/{dateKey} {
+        allow get: if isValidId(ownerId)
+          && isValidDateKey(dateKey)
+          && (isOwner(ownerId) || isActivePartner(ownerId));
+
+        allow list: if isValidId(ownerId)
+          && (isOwner(ownerId) || isActivePartner(ownerId));
+
+        allow create: if isValidId(ownerId)
+          && isValidDateKey(dateKey)
+          && isVerifiedOwner(ownerId)
+          && isValidPartnerDay(incoming(), ownerId, dateKey)
+          && incoming().updatedAt == request.time
+          && partnerSummaryExists(ownerId);
+
+        allow update: if isValidId(ownerId)
+          && isValidDateKey(dateKey)
+          && isVerifiedOwner(ownerId)
+          && isValidPartnerDay(incoming(), ownerId, dateKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['result', 'updatedAt']);
+
+        allow delete: if isValidId(ownerId) && isValidDateKey(dateKey) && isVerifiedOwner(ownerId);
+      }
+    }
+  }
+}
