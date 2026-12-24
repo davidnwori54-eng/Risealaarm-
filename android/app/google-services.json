@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "295033481637",
+    "project_id": "sunny-metrics-kskhn",
+    "storage_bucket": "sunny-metrics-kskhn.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:295033481637:android:0b35f501056a13e97ae04c",
+        "android_client_info": {
+          "package_name": "app.riseup.alarm"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "295033481637-iraedctlb34m76ml35ksvbllogoe2ba8.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDMCMeUkBSi1eVxjjalHdBDWnedcgL0RpU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "295033481637-iraedctlb34m76ml35ksvbllogoe2ba8.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
