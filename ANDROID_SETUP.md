@@ -1,74 +1,46 @@
-# RiseUp Android Build & Phone Setup Guide
+# RiseUp Android Setup (Phone-Only Steps)
 
-This guide covers every manual step you need to do (no coding or secret keys in the repo required) to build the RiseUp Android app, sign in with Google, and make alarms ring reliably on your phone.
-
----
-
-## Part 1: Before You Build (One-Time Setup on the Web or Phone Browser)
-
-1. **Publish the latest web version first**
-   - In AI Studio, click **Publish** so your shared web address (`https://ais-pre-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app`) includes the Android CORS headers and latest server fixes.
-   - This is the address the Android app calls for AI habit steps and reading/habit photo checks (your `GEMINI_API_KEY` stays safely on the server).
-
-2. **Push this project to GitHub**
-   - Use the **GitHub** sync option in AI Studio to save this repository to your GitHub account.
-
-3. **Run the first APK build on GitHub**
-   - Open your GitHub repo → **Actions** tab → **Build Android Debug APK** → **Run workflow**.
-   - Wait a few minutes until it turns green.
-   - In the build log, open **Print debug keystore fingerprints** and copy the **SHA1** fingerprint (for example: `AA:BB:CC:...`).
-   - Scroll down to **Artifacts** and download **riseup-debug-apk** (zip containing `app-debug.apk`).
+Everything is pre-wired to use **`https://risealaarm.ai.studio`**, a fixed **debug-only keystore** (`android/app/debug.keystore`), and direct **`android/app/google-services.json`** upload. No computer or base64 encoding is needed.
 
 ---
 
-## Part 2: Turn On Google Sign-In for Android (One-Time Setup)
+## Permanent Debug SHA-1 Fingerprint
+Copy this into Firebase Console (it stays the same on every build):
 
-1. Open [Firebase Console](https://console.firebase.google.com/) and choose your project (`sunny-metrics-kskhn`).
-2. Tap the **gear icon** → **Project settings** → **Your apps** → **Add app** → **Android**.
-3. Enter:
-   - **Android package name:** `app.riseup.alarm`
-   - **App nickname:** `RiseUp Android`
-   - **Debug signing certificate SHA-1:** paste the `SHA1` you copied from the GitHub build log.
-4. Click **Register app**, then **Download `google-services.json`**.
-5. Make sure **Authentication → Sign-in method → Google** is still enabled in Firebase Console.
-6. Base64-encode `google-services.json` (on any computer or free offline converter — never commit the file publicly):
-   - macOS/Linux: `base64 -i google-services.json | tr -d '\n'`
-   - Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("google-services.json"))`
-7. In your GitHub repo, go to **Settings → Secrets and variables → Actions → New repository secret**:
-   - **Name:** `GOOGLE_SERVICES_JSON_BASE64`
-   - **Value:** the base64 string from step 6
-8. Go back to **Actions → Build Android Debug APK → Run workflow** to build a fresh APK with Google Sign-In enabled.
+```text
+6B:C6:6A:D4:7F:0F:F8:23:5C:CA:4D:2F:3E:98:50:4D:73:1B:E3:01
+```
 
-*(Important note: GitHub creates a fresh debug keystore on each new runner unless you reuse one. If Google Sign-In says `DEVELOPER_ERROR` / SHA-1 mismatch after a future rebuild, add the new SHA-1 from that build's log into Firebase Console → Android app → **Add fingerprint**.)*
+*(Keep your GitHub repo **private**. This keystore is debug-only—never reuse it for a Play Store release.)*
 
 ---
 
-## Part 3: Install & Set Up on Your Android Phone
-
-1. Download **riseup-debug-apk** from GitHub Actions → Artifacts, unzip it, and tap **`app-debug.apk`**.
-2. If Android asks, tap **Settings** → turn on **Allow from this source** for your browser/Files app, then tap **Install**.
-   - If Play Protect warns that it's an unrecognized developer build, tap **More details → Install anyway** (normal for personal debug APKs).
-3. Open **RiseUp** and tap **Continue with Google**.
-4. Open the **Settings** tab inside RiseUp and check **Android Alarm Permissions** — tap every yellow item to turn it on:
-   - **Notifications:** Allow (required for alarm sound & pop-up).
-   - **Exact Alarms:** Turn on **Allow setting alarms and reminders** (Android 12+).
-   - **Full-Screen Alarm:** Turn on **Allow full-screen notifications** (Android 14+ so the alarm opens over your lock screen).
-   - **Unrestricted Battery:** Choose **Allow / Unrestricted** so Android does not pause alarms overnight.
-   - **Camera:** Allow (only used when you verify a reading page or photo habit).
-   - **Microphone:** Allow (only used live during singing/voice checks; never recorded or saved).
-5. **Phone brand battery tips (very important for overnight alarms):**
-   - **Samsung:** Settings → Battery → Background usage limits → Never sleeping apps → add **RiseUp**.
-   - **Xiaomi / Redmi / POCO:** App Info → Battery saver → **No restrictions**, and enable **Autostart**.
-   - **OnePlus / OPPO / Realme:** App Info → Battery usage → **Allow background activity** & **Allow auto-launch**.
-   - **Pixel / Motorola:** App Info → App battery usage → **Unrestricted**.
-6. **Quick test before sleeping:**
-   - Make sure your phone's **Alarm volume** slider (not just Media volume) is turned up.
-   - Create a test alarm 2 minutes from now, lock your screen, and confirm RiseUp wakes the screen and rings until you finish your habit check or hold Emergency Stop for 10 seconds.
+## 1. Before Your First Build (5 Short Steps)
+1. **Publish** the latest web app in AI Studio so `https://risealaarm.ai.studio` has the latest server code and CORS support.
+2. **Push** this project to a **private** GitHub repository.
+3. In [Firebase Console](https://console.firebase.google.com/) → project **`sunny-metrics-kskhn`** → **Project settings** → **Add app** → **Android**:
+   - Package name: **`app.riseup.alarm`**
+   - Debug SHA-1: paste the fingerprint above.
+   - Tap **Register app**, then **Download `google-services.json`**.
+   - Check **Authentication → Sign-in method → Google** is turned on.
+4. In your private GitHub repo on your phone browser, open **`android/app/`** → tap **Add file → Upload files** → choose **`google-services.json`** → **Commit changes**. (No base64 needed!)
+5. Open **Actions → Build Android Debug APK → Run workflow**, wait until green, and download **`riseup-debug-apk`**.
 
 ---
 
-## Security Notes
-- No API keys, OAuth client secrets, or keystores are stored in the repository.
-- Your `GEMINI_API_KEY` stays strictly on your published web server.
-- Your Android `google-services.json` is injected at build time from your private GitHub secret `GOOGLE_SERVICES_JSON_BASE64`.
-- All network calls use HTTPS only (`cleartextTrafficPermitted="false"`).
+## 2. Install & Set Up on Your Android Phone
+1. Unzip **`riseup-debug-apk`** and tap **`app-debug.apk`**. Allow installing from your browser/Files app if asked (tap **More details → Install anyway** if Play Protect warns about a personal debug app).
+2. Open **RiseUp** and tap **Continue with Google**.
+3. Open **Settings → Android Alarm Permissions** inside RiseUp and turn on every yellow item:
+   - **Notifications** (alarm sound & alerts)
+   - **Exact Alarms** (fires on the exact minute)
+   - **Full-Screen Alarm** (opens over your lock screen)
+   - **Unrestricted Battery** (keeps alarms alive overnight)
+   - **Camera** & **Microphone** (for page/photo and live voice checks; never saved)
+4. Turn up your phone's **Alarm volume** slider and test with an alarm 2 minutes from now while the screen is locked.
+
+### Brand Battery Tips
+- **Samsung:** Settings → Battery → Background usage limits → Never sleeping apps → add **RiseUp**.
+- **Xiaomi / Redmi / POCO:** App Info → Battery saver → **No restrictions**, plus **Autostart**.
+- **OnePlus / OPPO / Realme:** App Info → Battery usage → **Allow background activity** & **Allow auto-launch**.
+- **Pixel / Motorola:** App Info → App battery usage → **Unrestricted**.

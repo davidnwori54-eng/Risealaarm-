@@ -58,11 +58,14 @@
                 <data android:scheme="@string/custom_url_scheme" />
             </intent-filter>
 
-            <!-- Accountability Partner invite links pointing to published web URL -->
+            <!-- Accountability Partner invite links pointing to published web URLs -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="risealaarm.ai.studio"
+                    android:scheme="https" />
                 <data
                     android:host="ais-pre-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app"
                     android:scheme="https" />

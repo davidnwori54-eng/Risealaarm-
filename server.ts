@@ -177,6 +177,7 @@ async function startServer() {
     'https://localhost',
     'http://localhost',
     'capacitor://localhost',
+    'https://risealaarm.ai.studio',
     'https://ais-pre-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app',
     'https://ais-dev-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app',
   ];

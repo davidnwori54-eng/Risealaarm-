@@ -6,12 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
-# Android / Capacitor local secrets and build artifacts
-android/app/google-services.json
+# Android / Capacitor build artifacts and non-debug signing keys
 android/app/build/
 android/.gradle/
 android/local.properties
 *.keystore
+!android/app/debug.keystore
 *.jks
 *.apk
 

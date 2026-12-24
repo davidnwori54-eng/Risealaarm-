@@ -1,7 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 
-export const PUBLISHED_WEB_URL =
-  'https://ais-pre-wptlasyp5bty7irpyuiy4n-782718205555.europe-west1.run.app';
+export const PUBLISHED_WEB_URL = 'https://risealaarm.ai.studio';
 
 export function isNativePlatform(): boolean {
   try {
