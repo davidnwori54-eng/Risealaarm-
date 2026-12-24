@@ -1,6 +1,6 @@
 # RiseUp Android Setup (Phone-Only Steps)
 
-Everything is pre-wired to use **`https://risealaarm.ai.studio`**, a fixed **debug-only keystore** (`android/app/debug.keystore`), and direct **`android/app/google-services.json`** upload. No computer or base64 encoding is needed.
+Everything is pre-wired to use **`https://risealaarm.ai.studio`**, a fixed **debug-only keystore** (`android/app/debug.keystore.base64.txt`, decoded automatically during the build), and direct **`android/app/google-services.json`** upload. No computer or manual base64 encoding is needed.
 
 ---
 
